@@ -2,7 +2,7 @@
 
 Ein Claude-Skill, der Videos einer Web-App aufnimmt: als Beweis (Bug reproduziert, Ablauf
 funktioniert) oder als Demo (Walkthrough, Feature für den Rollout). Mit Kapitelkarten,
-Action-Callouts, Highlights sowie Zoom und Pan.
+Action-Callouts, Highlights, animiertem Klick-Puls sowie Zoom und Pan.
 
 Status: Prototyp. Getestet unter Windows 11 mit Node 26 gegen die mitgelieferte Demo-Seite und einen
 Ablauf einer echten App.
@@ -72,7 +72,7 @@ ein Szenario, nimmt auf, prüft die Frames und meldet, wo das Video liegt.
 | --- | --- | --- |
 | `bug` | „Das ist kaputt, so reproduziert man es“ | nummerierte Schritte, rote Markierungen, Konsolenfehler am Ende |
 | `e2e` | „Dieser Ablauf funktioniert“ | Kapitel, grüne oder rote Prüf-Badges, Ergebniskarte |
-| `user-testing` | „So kommt ein Mensch durch die Aufgabe“ | langsam, nur Cursor, Aufgaben als Untertitel |
+| `user-testing` | „So kommt ein Mensch durch die Aufgabe“ | langsam, nur Cursor und Klick-Puls, Aufgaben als Untertitel |
 | `feature` | „Das ist neu und lohnt sich“ | 60 fps, Zoom und Pan auf die Kernpunkte |
 
 Das Aufnahme-Script lässt sich auch direkt aufrufen:

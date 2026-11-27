@@ -2,46 +2,46 @@
 // script that `playwright-cli run-code` executes. That sandbox has no require/import/process,
 // so everything here must be self-contained and only use `page` plus plain JavaScript.
 (page, opts) => {
+  // Every click gets a pulse ring: a dot at the click point with a ring that grows and fades.
+  // It starts a moment late so that it appears when the animated cursor arrives, not before.
+  // The white edge keeps the ring visible on buttons of the same colour.
+  const PULSE_DELAY = 200;
+  const pulse = (color, duration) =>
+    `box-sizing:border-box;border:3px solid ${color};border-radius:50%;` +
+    `background:radial-gradient(circle,${color} 0 4px,transparent 5px);` +
+    'box-shadow:0 0 0 2px rgba(255,255,255,.85),inset 0 0 0 2px rgba(255,255,255,.85);' +
+    `animation:record-pulse ${Math.max(400, duration - PULSE_DELAY)}ms ease-out ${PULSE_DELAY}ms both`;
+  // The animation itself has to be defined in a stylesheet. An overlay that holds only a <style>
+  // element puts it into the same layer Playwright draws the click point in.
+  const PULSE_KEYFRAMES = '<style>@keyframes record-pulse{0%{width:8px;height:8px;opacity:0}15%{opacity:1}' +
+    '70%{opacity:.9}100%{width:64px;height:64px;opacity:0}}</style>';
+
   const PRESETS = {
     // Proof of a defect: every action is named and its target outlined in red.
     bug: {
       fps: 30, typeDelay: 50, pace: 1,
       actions: {
-        duration: 700, position: 'top-right',
-        style: {
-          point: 'width:22px;height:22px;border-radius:50%;background:rgba(225,29,72,.75)',
-          highlight: 'outline:2px solid #e11d48;background:rgba(225,29,72,.08)',
-          title: 'font-size:15px',
-        },
+        duration: 750, position: 'top-right',
+        style: { point: pulse('#e11d48', 750), highlight: 'outline:2px solid #e11d48;background:rgba(225,29,72,.08)', title: 'font-size:15px' },
       },
     },
     // Proof that a flow works: brisk, actions named, checks shown as badges.
     e2e: {
       fps: 30, typeDelay: 30, pace: 0.8,
       actions: {
-        duration: 500, position: 'top-right',
-        style: {
-          point: 'width:18px;height:18px;border-radius:50%;background:rgba(37,99,235,.7)',
-          highlight: 'outline:2px solid #2563eb;background:rgba(37,99,235,.08)',
-          title: 'font-size:15px',
-        },
+        duration: 650, position: 'top-right',
+        style: { point: pulse('#2563eb', 650), highlight: 'outline:2px solid #2563eb;background:rgba(37,99,235,.08)', title: 'font-size:15px' },
       },
     },
-    // A person should be able to follow along: slow, cursor only, no callouts.
+    // A person should be able to follow along: slow, no callouts, only cursor and click pulse.
     'user-testing': {
       fps: 30, typeDelay: 110, pace: 1.5,
-      actions: { duration: 1100, style: { title: 'display:none' } },
+      actions: { duration: 1100, style: { point: pulse('#1f2937', 1100), title: 'display:none' } },
     },
-    // Showcase: smooth, cursor with a soft click ring, camera moves carry the story.
+    // Showcase: smooth, cursor with click pulse, camera moves carry the story.
     feature: {
       fps: 60, typeDelay: 60, pace: 1,
-      actions: {
-        duration: 800,
-        style: {
-          point: 'width:30px;height:30px;border-radius:50%;box-shadow:0 0 0 3px rgba(37,99,235,.6)',
-          title: 'display:none',
-        },
-      },
+      actions: { duration: 850, style: { point: pulse('#2563eb', 850), title: 'display:none' } },
     },
   };
 
@@ -260,6 +260,7 @@
     if (opts.url) await page.goto(opts.url);
     if (opts.capture) await page.screencast.start({ path: opts.out, size: opts.size, fps: opts.fps || preset.fps });
     t0 = Date.now();
+    await page.screencast.showOverlay(PULSE_KEYFRAMES);
     await page.screencast.showActions(preset.actions);
   };
 

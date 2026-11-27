@@ -21,7 +21,7 @@ want the viewer to conclude, and ask only when that is unclear.
 | --- | --- | --- |
 | `bug` | "This is broken, and here is how to reproduce it" | Numbered steps, every action named, target outlined in red, failed expectation shown, console errors listed at the end |
 | `e2e` | "This flow works" | A chapter per part, a green or red badge per check, a summary card with the pass count |
-| `user-testing` | "This is how a person gets through the task" | Slow pace, cursor only, captions phrased as the task |
+| `user-testing` | "This is how a person gets through the task" | Slow pace, cursor and click pulse only, captions phrased as the task |
 | `feature` | "This is new and worth using" | Smooth 60 fps, cursor with click ring, zoom and pan onto the key moments |
 
 ## Workflow
@@ -58,6 +58,9 @@ export default async (page, kit) => {
   await kit.zoomOut();
 };
 ```
+
+Every click made through `page` is marked automatically with an animated cursor and a pulse ring
+at the click point, in every mode; there is nothing to call for that.
 
 `page` is a normal Playwright page. The file is inlined into a sandbox, so it cannot `import`,
 `require` or read files, and Playwright's `expect` is not available: use `kit.check` instead.
