@@ -143,4 +143,7 @@ Sharing is the user's call. Offer, and do it only after a yes:
 - The zoom scales the page itself, which keeps text sharp, but the animated cursor stays where the
   last click happened while the camera moves. Avoid clicking while zoomed in.
 - Elements with `position: fixed` move with the page during a zoom.
+- A target inside a modal `<dialog>` or an open popover zooms that dialog or popover only; the page
+  behind it stays as it is. Content inside an iframe zooms with the page, and is addressed with
+  `page.locator('iframe').contentFrame()`.
 - Audio is not recorded.

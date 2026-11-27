@@ -4,7 +4,8 @@ Ein Claude-Skill, der Videos einer Web-App aufnimmt: als Beweis (Bug reproduzier
 funktioniert) oder als Demo (Walkthrough, Feature für den Rollout). Mit Kapitelkarten,
 Action-Callouts, Highlights sowie Zoom und Pan.
 
-Status: Prototyp. Getestet unter Windows 11 mit Node 26 gegen die mitgelieferte Demo-Seite.
+Status: Prototyp. Getestet unter Windows 11 mit Node 26 gegen die mitgelieferte Demo-Seite und einen
+Ablauf einer echten App.
 
 ```
 /record bug Rabatt wird addiert statt abgezogen
@@ -129,6 +130,7 @@ record/
 - Zoom skaliert die Seite per CSS. Der animierte Cursor bleibt dabei an der Stelle des letzten
   Klicks stehen, und Elemente mit `position: fixed` wandern mit.
 - Der Cap-Weg ist nur nach Cap-Dokumentation beschrieben und nicht durchgespielt.
-- Bisher nur gegen die Demo-Seite getestet, nicht gegen eine echte App mit Login oder strikter CSP.
+- An einer echten App bisher mit einem Ablauf getestet (SvelteKit-App mit Login über `--state`, iframe und
+  modalem Dialog). Strikte CSP ist ungetestet.
 - Die Playwright CLI ist auf 0.1.25 fixiert und bringt eine Alpha-Version von Playwright mit.
   Bei einem Update zuerst den Funktionstest laufen lassen.

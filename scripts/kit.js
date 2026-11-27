@@ -77,30 +77,66 @@
     `background:${TONES[tone] || TONES.info};color:#fff;border-radius:10px;${FONT};font-size:16px;line-height:1.35;` +
     `box-shadow:0 6px 24px rgba(0,0,0,.25)">${esc(label)}</div>`;
 
-  // Camera. Zoom is a CSS transform on <html>, so text stays sharp (the page is scaled, not the
-  // video). State lives on window, so a navigation resets it together with the page.
+  // Camera. Zoom scales the page itself, so text stays sharp (the page is scaled, not the video).
+  // Normally the "host" that gets scaled is <html>. A modal <dialog> or an open popover lives in
+  // the browser's top layer, which a transform on <html> does not reach, so for a target inside
+  // one of those the host is that top-layer element instead.
+  // State lives on window and on the host element, so a navigation resets it with the page.
   const camera = async (locator, { scale = 2, ms = 700, hold = 1200, keepScale = false } = {}) => {
     await locator.waitFor({ state: 'visible', timeout: 5000 });
     const applied = await locator.evaluate((el, o) => {
       const root = document.documentElement;
-      const cam = window.__recordCam || (window.__recordCam = {
-        s: 1, tx: 0, ty: 0, docW: root.scrollWidth, docH: root.scrollHeight,
-        saved: { transform: root.style.transform, origin: root.style.transformOrigin, transition: root.style.transition },
-      });
+      const host = el.closest('dialog:modal, :popover-open') || root;
+      const active = window.__recordCamHost;
+      if (active && active !== host && active.__recordCam) {
+        // The camera was on another layer (say the page, and now a dialog opened): let go of it.
+        Object.assign(active.style, active.__recordCam.saved);
+        delete active.__recordCam;
+      }
+      window.__recordCamHost = host;
+      const ease = 'cubic-bezier(.45,0,.2,1)';
       const vw = innerWidth, vh = innerHeight, b = el.getBoundingClientRect();
-      // Undo the current transform to get the element's place in the unscaled document.
+
+      if (host === root) {
+        const cam = root.__recordCam || (root.__recordCam = {
+          s: 1, tx: 0, ty: 0, docW: root.scrollWidth, docH: root.scrollHeight,
+          saved: { transform: root.style.transform, transformOrigin: root.style.transformOrigin, transition: root.style.transition },
+        });
+        // Undo the current transform to get the element's place in the unscaled document.
+        const w = b.width / cam.s, h = b.height / cam.s;
+        const x = (b.left + scrollX - cam.tx) / cam.s, y = (b.top + scrollY - cam.ty) / cam.s;
+        let s = o.keepScale && cam.s > 1 ? cam.s : o.scale;
+        // Never zoom further than the element fits, otherwise the thing being shown is cropped.
+        s = Math.max(1, Math.min(s, 0.86 * vw / w, 0.86 * vh / h));
+        let tx = scrollX + vw / 2 - s * (x + w / 2), ty = scrollY + vh / 2 - s * (y + h / 2);
+        // Keep the frame inside the document so no blank area slides into view.
+        tx = Math.min(scrollX, Math.max(scrollX + vw - s * cam.docW, tx));
+        ty = Math.min(scrollY, Math.max(scrollY + vh - s * cam.docH, ty));
+        root.style.transformOrigin = '0 0';
+        root.style.transition = `transform ${o.ms}ms ${ease}`;
+        root.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+        Object.assign(cam, { s, tx, ty });
+        return s;
+      }
+
+      // Top-layer host. The `scale` and `translate` properties are used instead of `transform`,
+      // because the element may already use `transform` to centre itself. Both act around the
+      // element's centre, which is where the maths below starts from.
+      const cam = host.__recordCam || (host.__recordCam = {
+        s: 1, tx: 0, ty: 0,
+        saved: { scale: host.style.scale, translate: host.style.translate, transition: host.style.transition },
+      });
+      const hb = host.getBoundingClientRect();
+      const ox = hb.left + hb.width / 2 - cam.tx, oy = hb.top + hb.height / 2 - cam.ty;
+      // The target's centre and size as they are without the camera.
+      const cx = ox + (b.left + b.width / 2 - ox - cam.tx) / cam.s, cy = oy + (b.top + b.height / 2 - oy - cam.ty) / cam.s;
       const w = b.width / cam.s, h = b.height / cam.s;
-      const x = (b.left + scrollX - cam.tx) / cam.s, y = (b.top + scrollY - cam.ty) / cam.s;
       let s = o.keepScale && cam.s > 1 ? cam.s : o.scale;
-      // Never zoom further than the element fits, otherwise the thing being shown is cropped.
       s = Math.max(1, Math.min(s, 0.86 * vw / w, 0.86 * vh / h));
-      let tx = scrollX + vw / 2 - s * (x + w / 2), ty = scrollY + vh / 2 - s * (y + h / 2);
-      // Keep the frame inside the document so no blank area slides into view.
-      tx = Math.min(scrollX, Math.max(scrollX + vw - s * cam.docW, tx));
-      ty = Math.min(scrollY, Math.max(scrollY + vh - s * cam.docH, ty));
-      root.style.transformOrigin = '0 0';
-      root.style.transition = `transform ${o.ms}ms cubic-bezier(.45,0,.2,1)`;
-      root.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+      const tx = vw / 2 - ox - s * (cx - ox), ty = vh / 2 - oy - s * (cy - oy);
+      host.style.transition = `scale ${o.ms}ms ${ease}, translate ${o.ms}ms ${ease}`;
+      host.style.scale = String(s);
+      host.style.translate = `${tx}px ${ty}px`;
       Object.assign(cam, { s, tx, ty });
       return s;
     }, { scale, ms, keepScale });
@@ -145,20 +181,28 @@
     /** Return to the normal, unzoomed view and restore the page's own styles. */
     async zoomOut({ ms = 700 } = {}) {
       const was = await page.evaluate(d => {
-        const cam = window.__recordCam, root = document.documentElement;
-        if (!cam) return false;
-        root.style.transition = `transform ${d}ms cubic-bezier(.45,0,.2,1)`;
-        root.style.transform = 'translate(0px, 0px) scale(1)';
+        const host = window.__recordCamHost;
+        if (!host || !host.__recordCam) return false;
+        const ease = 'cubic-bezier(.45,0,.2,1)';
+        if (host === document.documentElement) {
+          host.style.transition = `transform ${d}ms ${ease}`;
+          host.style.transform = 'translate(0px, 0px) scale(1)';
+        } else {
+          host.style.transition = `scale ${d}ms ${ease}, translate ${d}ms ${ease}`;
+          host.style.scale = '1';
+          host.style.translate = '0px 0px';
+        }
         return true;
       }, ms);
       if (!was) return;
       await page.waitForTimeout(ms + 80);
       await page.evaluate(() => {
-        const cam = window.__recordCam, root = document.documentElement;
-        root.style.transform = cam.saved.transform;
-        root.style.transformOrigin = cam.saved.origin;
-        root.style.transition = cam.saved.transition;
-        delete window.__recordCam;
+        const host = window.__recordCamHost;
+        if (host && host.__recordCam) {
+          Object.assign(host.style, host.__recordCam.saved);
+          delete host.__recordCam;
+        }
+        delete window.__recordCamHost;
       });
       mark('zoom-out');
     },
