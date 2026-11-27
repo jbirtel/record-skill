@@ -1,0 +1,18 @@
+{
+  "name": "record-skill",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude skill that records proof and demo videos of web apps with the Playwright CLI.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "doctor": "node scripts/setup.mjs --check",
+    "demo": "node scripts/record.mjs --demo --mode feature"
+  },
+  "dependencies": {
+    "@playwright/cli": "0.1.25"
+  }
+}

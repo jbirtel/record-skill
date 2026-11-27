@@ -1,0 +1,179 @@
+#!/usr/bin/env node
+// Record a proof or demo video of a web app from a scenario file.
+// Usage: node record.mjs --mode <bug|e2e|user-testing|feature> --scenario <file> --url <url> [options]
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { extractFrames } from './lib/frames.mjs';
+import { session } from './lib/pwcli.mjs';
+import { serve } from './lib/serve.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SKILL = path.dirname(HERE);
+const MODES = ['bug', 'e2e', 'user-testing', 'feature'];
+
+const HELP = `Record a proof or demo video of a web app.
+
+  node record.mjs --mode <mode> --scenario <file> --url <url> [options]
+  node record.mjs --mode <mode> --demo            record the bundled demo page (smoke test)
+
+Modes
+  bug            reproduce a defect: actions named, targets outlined in red, console errors shown
+  e2e            prove a flow works: checks shown as badges, summary card at the end
+  user-testing   slow walkthrough a person can follow: cursor only
+  feature        showcase for a rollout: smooth 60 fps, camera moves carry the story
+
+Options
+  --scenario <file>   JavaScript file holding one function: async (page, kit) => { ... }
+  --url <url>         page to open before recording starts
+  --out <file>        output video, default recordings/<mode>-<scenario>-<timestamp>.webm
+  --size <WxH>        frame size, default 1280x800
+  --fps <n>           frame rate, default depends on the mode
+  --lang <de|en>      language of built-in captions, default de
+  --state <file>      storage state (login) saved with "playwright-cli state-save"
+  --config <file>     playwright-cli config, e.g. to set bypassCSP for apps with a strict CSP
+  --headed            show the browser window while recording
+  --no-capture        run the scenario without Playwright's video, for an external recorder such as Cap
+  --frames <n>        still frames to extract for review, default 6, 0 to skip
+  --mp4, --gif        also convert the video (needs ffmpeg on PATH)
+  --demo              serve the bundled demo page; without --scenario it runs the mode's template
+`;
+
+const { values: arg } = parseArgs({
+  options: {
+    mode: { type: 'string' }, scenario: { type: 'string' }, url: { type: 'string' }, out: { type: 'string' },
+    size: { type: 'string', default: '1280x800' }, fps: { type: 'string' }, lang: { type: 'string', default: 'de' },
+    state: { type: 'string' }, config: { type: 'string' }, headed: { type: 'boolean', default: false },
+    'no-capture': { type: 'boolean', default: false }, frames: { type: 'string', default: '6' },
+    mp4: { type: 'boolean', default: false }, gif: { type: 'boolean', default: false },
+    demo: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false },
+  },
+});
+
+function fail(message) {
+  console.log(JSON.stringify({ ok: false, error: message }, null, 2));
+  process.exit(1);
+}
+
+if (arg.help) { console.log(HELP); process.exit(0); }
+if (!MODES.includes(arg.mode)) fail(`--mode must be one of: ${MODES.join(', ')}`);
+if (arg.demo && !arg.scenario) arg.scenario = path.join(SKILL, 'assets', 'templates', `${arg.mode}.js`);
+if (!arg.scenario) fail('--scenario <file> is required (or use --demo)');
+if (!fs.existsSync(arg.scenario)) fail(`Scenario file not found: ${arg.scenario}`);
+const sizeMatch = /^(\d+)x(\d+)$/.exec(arg.size);
+if (!sizeMatch) fail('--size must look like 1280x800');
+const size = { width: Number(sizeMatch[1]), height: Number(sizeMatch[2]) };
+const capture = !arg['no-capture'];
+const frameCount = Number(arg.frames);
+
+const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
+const scenarioName = path.basename(arg.scenario).replace(/\.[^.]+$/, '');
+const out = path.resolve(arg.out || path.join('recordings', `${arg.mode}-${scenarioName}-${stamp}.webm`));
+fs.mkdirSync(path.dirname(out), { recursive: true });
+if (capture) fs.rmSync(out, { force: true });
+
+// playwright-cli writes snapshots and logs into its working directory; keep those out of the project.
+const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'record-skill-'));
+const warnings = [];
+let demoServer = null;
+let pw = null;
+
+try {
+  if (arg.demo) {
+    demoServer = await serve(path.join(SKILL, 'assets', 'demo'));
+    arg.url = demoServer.url + '/';
+  }
+
+  // The scenario file holds a single function. Accept "export default" in front of it and a
+  // trailing semicolon, so it can be written like a normal module and still be inlined.
+  const scenario = fs.readFileSync(arg.scenario, 'utf8').replace(/^﻿/, '')
+    .replace(/^[ \t]*export\s+default\s+/m, '').replace(/[;\s]+$/, '');
+  const kit = fs.readFileSync(path.join(HERE, 'kit.js'), 'utf8');
+  const opts = {
+    mode: arg.mode, out: out.replaceAll('\\', '/'), size, url: arg.url || null, capture,
+    lang: arg.lang, fps: arg.fps ? Number(arg.fps) : null,
+  };
+  const script = path.join(workDir, 'recording.js');
+  fs.writeFileSync(script, `async page => {\n  const kit = (\n${kit}\n  )(page, ${JSON.stringify(opts)});\n  const scenario = (\n${scenario}\n  );\n  return await kit.run(scenario);\n}\n`);
+
+  pw = session(`record-${Date.now().toString(36)}`, workDir);
+  const openArgs = ['open'];
+  if (arg.headed) openArgs.push('--headed');
+  if (arg.config) openArgs.push(`--config=${path.resolve(arg.config)}`);
+  const opened = await pw.run(openArgs);
+  if (!opened.ok) throw new Error(`Could not open the browser: ${opened.err || opened.out}`);
+  if (arg.state) {
+    const loaded = await pw.run(['state-load', path.resolve(arg.state)]);
+    if (!loaded.ok) throw new Error(`Could not load storage state: ${loaded.err || loaded.out}`);
+  }
+
+  const ran = await pw.run(['run-code', `--filename=${script}`, '--raw'], { timeout: 900_000 });
+  await pw.close();
+  pw = null;
+
+  let report;
+  try {
+    report = JSON.parse(ran.out);
+  } catch {
+    // The kit catches scenario errors itself, so reaching this means the script did not run at
+    // all: usually a syntax error in the scenario file.
+    throw new Error(`The recording script did not run. ${(ran.out || ran.err).slice(0, 600)}`);
+  }
+
+  const result = {
+    ok: !report.error, mode: arg.mode, video: null, sizeMB: null, durationS: Math.round(report.durationMs / 100) / 10,
+    checks: { passed: report.checks.filter(c => c.ok).length, failed: report.checks.filter(c => !c.ok).map(c => ({ label: c.label, detail: c.detail })) },
+    consoleErrors: report.consoleErrors.length + report.pageErrors.length,
+    error: report.error, report: null, frames: [], warnings,
+  };
+
+  if (capture) {
+    if (!fs.existsSync(out) || fs.statSync(out).size === 0) throw new Error(report.error || `No video was written to ${out}`);
+    result.video = out;
+    result.sizeMB = Math.round(fs.statSync(out).size / 1024 / 1024 * 100) / 100;
+    if (result.sizeMB > 10) warnings.push('Video is over 10 MB, the GitHub attachment limit on free plans. Shorten the scenario or lower --size / --fps.');
+
+    if (frameCount > 0) {
+      try {
+        const frames = await extractFrames({ video: out, marks: report.marks, count: frameCount, size, workDir });
+        result.frames = frames.files.map(f => path.resolve(f));
+      } catch (e) {
+        warnings.push(`Still frames could not be extracted: ${e.message}`);
+      }
+    }
+
+    if (arg.mp4 || arg.gif) {
+      const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { encoding: 'utf8' }).status === 0;
+      if (!hasFfmpeg) warnings.push('ffmpeg was not found on PATH, so --mp4 / --gif were skipped.');
+      const base = out.replace(/\.[^.]+$/, '');
+      if (hasFfmpeg && arg.mp4) {
+        const r = spawnSync('ffmpeg', ['-y', '-i', out, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', `${base}.mp4`], { encoding: 'utf8' });
+        if (r.status === 0) result.mp4 = `${base}.mp4`; else warnings.push('ffmpeg could not create the MP4.');
+      }
+      if (hasFfmpeg && arg.gif) {
+        const filter = 'fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse';
+        const r = spawnSync('ffmpeg', ['-y', '-i', out, '-vf', filter, `${base}.gif`], { encoding: 'utf8' });
+        if (r.status === 0) result.gif = `${base}.gif`; else warnings.push('ffmpeg could not create the GIF.');
+      }
+    }
+  }
+
+  const reportFile = out.replace(/\.[^.]+$/, '') + '.report.json';
+  fs.writeFileSync(reportFile, JSON.stringify({ ...report, scenario: path.resolve(arg.scenario), url: arg.url || null, video: result.video }, null, 2));
+  result.report = reportFile;
+
+  console.log(JSON.stringify(result, null, 2));
+  // 0: recorded. 1: the scenario aborted or the tooling failed. 2: recorded, but checks failed.
+  process.exitCode = report.error ? 1 : result.checks.failed.length ? 2 : 0;
+} catch (e) {
+  // Report failures in the same JSON shape as successes, then let finally clean up.
+  console.log(JSON.stringify({ ok: false, error: e.message, warnings }, null, 2));
+  process.exitCode = 1;
+} finally {
+  if (pw) await pw.close();
+  if (demoServer) await demoServer.close();
+  fs.rmSync(workDir, { recursive: true, force: true });
+}

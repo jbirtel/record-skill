@@ -1,0 +1,261 @@
+// Recording kit. This file is NOT a module: record.mjs reads it as text and inlines it into the
+// script that `playwright-cli run-code` executes. That sandbox has no require/import/process,
+// so everything here must be self-contained and only use `page` plus plain JavaScript.
+(page, opts) => {
+  const PRESETS = {
+    // Proof of a defect: every action is named and its target outlined in red.
+    bug: {
+      fps: 30, typeDelay: 50, pace: 1,
+      actions: {
+        duration: 700, position: 'top-right',
+        style: {
+          point: 'width:22px;height:22px;border-radius:50%;background:rgba(225,29,72,.75)',
+          highlight: 'outline:2px solid #e11d48;background:rgba(225,29,72,.08)',
+          title: 'font-size:15px',
+        },
+      },
+    },
+    // Proof that a flow works: brisk, actions named, checks shown as badges.
+    e2e: {
+      fps: 30, typeDelay: 30, pace: 0.8,
+      actions: {
+        duration: 500, position: 'top-right',
+        style: {
+          point: 'width:18px;height:18px;border-radius:50%;background:rgba(37,99,235,.7)',
+          highlight: 'outline:2px solid #2563eb;background:rgba(37,99,235,.08)',
+          title: 'font-size:15px',
+        },
+      },
+    },
+    // A person should be able to follow along: slow, cursor only, no callouts.
+    'user-testing': {
+      fps: 30, typeDelay: 110, pace: 1.5,
+      actions: { duration: 1100, style: { title: 'display:none' } },
+    },
+    // Showcase: smooth, cursor with a soft click ring, camera moves carry the story.
+    feature: {
+      fps: 60, typeDelay: 60, pace: 1,
+      actions: {
+        duration: 800,
+        style: {
+          point: 'width:30px;height:30px;border-radius:50%;box-shadow:0 0 0 3px rgba(37,99,235,.6)',
+          title: 'display:none',
+        },
+      },
+    },
+  };
+
+  const TEXT = {
+    de: { aborted: 'Abbruch', passed: (a, b) => `${a} von ${b} Prüfungen bestanden`, summary: 'Ergebnis', errors: 'Fehler in der Konsole' },
+    en: { aborted: 'Aborted', passed: (a, b) => `${a} of ${b} checks passed`, summary: 'Result', errors: 'Console errors' },
+  };
+
+  const preset = PRESETS[opts.mode];
+  if (!preset) throw new Error(`Unknown mode "${opts.mode}". Use bug, e2e, user-testing or feature.`);
+  const text = TEXT[opts.lang] || TEXT.de;
+  const pace = preset.pace;
+  const FONT = 'font-family:system-ui,-apple-system,Segoe UI,sans-serif';
+  const TONES = { info: '#1f2937', good: '#15803d', bad: '#be123c' };
+
+  const report = { mode: opts.mode, marks: [], checks: [], consoleErrors: [], pageErrors: [], error: null };
+  let t0 = Date.now();
+  const now = () => Date.now() - t0;
+  const mark = label => report.marks.push({ t: now(), label });
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const firstLine = e => String((e && e.message) || e).split('\n')[0].slice(0, 200);
+
+  page.on('console', m => { if (m.type() === 'error') report.consoleErrors.push({ t: now(), text: m.text().slice(0, 300) }); });
+  page.on('pageerror', e => report.pageErrors.push({ t: now(), text: firstLine(e) }));
+
+  const POSITIONS = {
+    'top-left': 'top:16px;left:16px', 'top-right': 'top:16px;right:16px',
+    'bottom-left': 'bottom:16px;left:16px', 'bottom-right': 'bottom:16px;right:16px',
+    bottom: 'bottom:24px;left:50%;transform:translateX(-50%)', top: 'top:16px;left:50%;transform:translateX(-50%)',
+  };
+  const badge = (label, tone, position) =>
+    `<div style="position:absolute;${POSITIONS[position] || POSITIONS.bottom};max-width:70%;padding:10px 16px;` +
+    `background:${TONES[tone] || TONES.info};color:#fff;border-radius:10px;${FONT};font-size:16px;line-height:1.35;` +
+    `box-shadow:0 6px 24px rgba(0,0,0,.25)">${esc(label)}</div>`;
+
+  // Camera. Zoom is a CSS transform on <html>, so text stays sharp (the page is scaled, not the
+  // video). State lives on window, so a navigation resets it together with the page.
+  const camera = async (locator, { scale = 2, ms = 700, hold = 1200, keepScale = false } = {}) => {
+    await locator.waitFor({ state: 'visible', timeout: 5000 });
+    const applied = await locator.evaluate((el, o) => {
+      const root = document.documentElement;
+      const cam = window.__recordCam || (window.__recordCam = {
+        s: 1, tx: 0, ty: 0, docW: root.scrollWidth, docH: root.scrollHeight,
+        saved: { transform: root.style.transform, origin: root.style.transformOrigin, transition: root.style.transition },
+      });
+      const vw = innerWidth, vh = innerHeight, b = el.getBoundingClientRect();
+      // Undo the current transform to get the element's place in the unscaled document.
+      const w = b.width / cam.s, h = b.height / cam.s;
+      const x = (b.left + scrollX - cam.tx) / cam.s, y = (b.top + scrollY - cam.ty) / cam.s;
+      let s = o.keepScale && cam.s > 1 ? cam.s : o.scale;
+      // Never zoom further than the element fits, otherwise the thing being shown is cropped.
+      s = Math.max(1, Math.min(s, 0.86 * vw / w, 0.86 * vh / h));
+      let tx = scrollX + vw / 2 - s * (x + w / 2), ty = scrollY + vh / 2 - s * (y + h / 2);
+      // Keep the frame inside the document so no blank area slides into view.
+      tx = Math.min(scrollX, Math.max(scrollX + vw - s * cam.docW, tx));
+      ty = Math.min(scrollY, Math.max(scrollY + vh - s * cam.docH, ty));
+      root.style.transformOrigin = '0 0';
+      root.style.transition = `transform ${o.ms}ms cubic-bezier(.45,0,.2,1)`;
+      root.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+      Object.assign(cam, { s, tx, ty });
+      return s;
+    }, { scale, ms, keepScale });
+    await page.waitForTimeout(ms + 80);
+    mark(keepScale ? 'pan' : 'zoom');
+    if (hold) await page.waitForTimeout(hold * pace);
+    return applied;
+  };
+
+  const kit = {
+    report,
+    mode: opts.mode,
+
+    /** Full-screen chapter card over a blurred page. Use between sections of the story. */
+    async chapter(title, description = '', ms = 1600) {
+      mark(`chapter: ${title}`);
+      await page.screencast.showChapter(title, { description, duration: ms * pace });
+    },
+
+    /** Small caption at the bottom naming what happens next. Does not block the page. */
+    async step(label, ms = 1800) {
+      mark(`step: ${label}`);
+      await page.screencast.showOverlay(badge(label, 'info', 'bottom-left'), { duration: ms * pace });
+      await page.waitForTimeout(350 * pace);
+    },
+
+    /** Pause so a viewer can take in the current state. */
+    async hold(ms = 1000) { await page.waitForTimeout(ms * pace); },
+
+    /** Type like a person, at the mode's speed. */
+    async type(locator, value, { delay = preset.typeDelay } = {}) {
+      await locator.click();
+      await locator.pressSequentially(value, { delay });
+    },
+
+    /** Zoom the camera onto an element. The scale is capped so the element always fits. */
+    zoomTo: (locator, o) => camera(locator, o),
+
+    /** Move the camera to another element at the current zoom level. */
+    panTo: (locator, o) => camera(locator, { ...o, keepScale: true }),
+
+    /** Return to the normal, unzoomed view and restore the page's own styles. */
+    async zoomOut({ ms = 700 } = {}) {
+      const was = await page.evaluate(d => {
+        const cam = window.__recordCam, root = document.documentElement;
+        if (!cam) return false;
+        root.style.transition = `transform ${d}ms cubic-bezier(.45,0,.2,1)`;
+        root.style.transform = 'translate(0px, 0px) scale(1)';
+        return true;
+      }, ms);
+      if (!was) return;
+      await page.waitForTimeout(ms + 80);
+      await page.evaluate(() => {
+        const cam = window.__recordCam, root = document.documentElement;
+        root.style.transform = cam.saved.transform;
+        root.style.transformOrigin = cam.saved.origin;
+        root.style.transition = cam.saved.transition;
+        delete window.__recordCam;
+      });
+      mark('zoom-out');
+    },
+
+    /**
+     * Outline an element and optionally label it. Call it after a camera move, not before:
+     * the box is placed where the element is right now and does not follow a later zoom.
+     * With { sticky: true } it stays until you call dispose() on the returned object.
+     */
+    async highlight(locator, label = '', { ms = 2200, color = '#2563eb', sticky = false } = {}) {
+      await locator.waitFor({ state: 'visible', timeout: 5000 });
+      const b = await locator.boundingBox();
+      const vp = page.viewportSize();
+      const below = b.y + b.height + 52 < vp.height;
+      const html =
+        `<div style="position:absolute;left:${b.x - 4}px;top:${b.y - 4}px;width:${b.width + 8}px;height:${b.height + 8}px;` +
+        `outline:3px solid ${color};border-radius:8px;box-shadow:0 0 0 6px ${color}22"></div>` +
+        (label ? `<div style="position:absolute;left:${Math.max(8, Math.min(vp.width - 8, b.x + b.width / 2))}px;` +
+          `top:${below ? b.y + b.height + 14 : b.y - 50}px;transform:translateX(-50%);padding:8px 14px;background:${color};` +
+          `color:#fff;border-radius:8px;${FONT};font-size:15px;white-space:nowrap">${esc(label)}</div>` : '');
+      mark(`highlight${label ? ': ' + label : ''}`);
+      const overlay = await page.screencast.showOverlay(html, sticky ? {} : { duration: ms * pace });
+      if (sticky) return overlay;
+      await page.waitForTimeout(ms * pace);
+    },
+
+    /** A note pinned to a corner. tone: info | good | bad. Sticky notes return a disposable. */
+    async note(label, { tone = 'info', position = 'top-left', ms = 2200, sticky = false } = {}) {
+      mark(`note: ${label}`);
+      const overlay = await page.screencast.showOverlay(badge(label, tone, position), sticky ? {} : { duration: ms * pace });
+      if (sticky) return overlay;
+      await page.waitForTimeout(ms * pace);
+    },
+
+    /**
+     * Run a check and show the outcome in the video. It passes unless fn throws or returns false,
+     * so both styles work:  () => locator.waitFor({ timeout: 3000 })
+     *                       async () => (await locator.textContent()).includes('90,00')
+     * A failed check does not stop the recording; the result is returned and lands in the report.
+     */
+    async check(label, fn) {
+      let ok = false, detail = '';
+      try { ok = (await fn()) !== false; } catch (e) { detail = firstLine(e); }
+      report.checks.push({ t: now(), label, ok, detail });
+      mark(`${ok ? 'pass' : 'fail'}: ${label}`);
+      await page.screencast.showOverlay(badge(`${ok ? '✓' : '✗'} ${label}`, ok ? 'good' : 'bad', 'bottom'), { duration: 1800 * pace });
+      await page.waitForTimeout(1800 * pace);
+      return ok;
+    },
+  };
+
+  const start = async () => {
+    await page.setViewportSize(opts.size);
+    // Load before capture starts, so the video opens on the app and not on a blank page.
+    if (opts.url) await page.goto(opts.url);
+    if (opts.capture) await page.screencast.start({ path: opts.out, size: opts.size, fps: opts.fps || preset.fps });
+    t0 = Date.now();
+    await page.screencast.showActions(preset.actions);
+  };
+
+  const finish = async () => {
+    if (opts.mode === 'e2e' && report.checks.length) {
+      const passed = report.checks.filter(c => c.ok).length;
+      mark('summary');
+      await page.screencast.showChapter(text.summary, { description: text.passed(passed, report.checks.length), duration: 2000 });
+    }
+    const errors = [...report.consoleErrors, ...report.pageErrors];
+    if (opts.mode === 'bug' && errors.length) {
+      mark('console-errors');
+      const lines = errors.slice(0, 3).map(e => `<div style="margin-top:6px;font-family:ui-monospace,Consolas,monospace;font-size:13px">${esc(e.text)}</div>`).join('');
+      await page.screencast.showOverlay(
+        `<div style="position:absolute;left:16px;right:16px;bottom:16px;padding:12px 16px;background:${TONES.bad};color:#fff;` +
+        `border-radius:10px;${FONT};font-size:15px"><strong>${text.errors} (${errors.length})</strong>${lines}</div>`, { duration: 3200 });
+      await page.waitForTimeout(3200);
+    }
+  };
+
+  kit.run = async scenario => {
+    // If the page cannot even be opened there is nothing to record; report that plainly.
+    try { await start(); } catch (e) { report.error = `Could not start: ${firstLine(e)}`; report.durationMs = 0; return report; }
+    try {
+      await scenario(page, kit);
+    } catch (e) {
+      report.error = firstLine(e);
+      mark('aborted');
+      // Show the failure in the video itself: a recording that just ends looks like a success.
+      try {
+        await page.screencast.showOverlay(badge(`${text.aborted}: ${report.error}`, 'bad', 'bottom'), { duration: 2600 });
+        await page.waitForTimeout(2600);
+      } catch {}
+    }
+    try { if (!report.error) await finish(); } catch (e) { report.error = firstLine(e); }
+    report.durationMs = now();
+    try { await page.screencast.hideActions(); } catch {}
+    if (opts.capture) await page.screencast.stop();
+    return report;
+  };
+
+  return kit;
+}

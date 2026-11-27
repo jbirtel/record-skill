@@ -1,0 +1,33 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Demo-Shop</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f6f7f9;color:#1a1d21}
+header{position:sticky;top:0;background:#fff;border-bottom:1px solid #dde1e6;padding:14px 32px;display:flex;justify-content:space-between;align-items:center}
+main{max-width:920px;margin:32px auto;padding:0 32px}
+.card{background:#fff;border:1px solid #dde1e6;border-radius:10px;padding:20px;margin-bottom:20px}
+table{width:100%;border-collapse:collapse}td,th{padding:10px;border-bottom:1px solid #eceff3;text-align:left}
+button{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid #2563eb;background:#2563eb;color:#fff;cursor:pointer}
+button.ghost{background:#fff;color:#2563eb}
+input{font:inherit;padding:8px 10px;border:1px solid #c5cbd3;border-radius:8px;width:260px}
+#toast{display:none;margin-top:14px;padding:10px 14px;border-radius:8px;background:#e7f6ec;color:#17603a}
+#total{font-weight:700}.spacer{height:700px}
+</style></head><body>
+<header><strong>Demo-Shop</strong><span id="count">3 Bestellungen</span></header>
+<main>
+<div class="card"><h2>Bestellungen</h2>
+<p><input id="q" placeholder="Kunde suchen" aria-label="Kunde suchen"> <button id="export">Export</button> <button class="ghost" id="discount">Rabatt 10 %</button></p>
+<table><thead><tr><th>Kunde</th><th>Artikel</th><th>Betrag</th></tr></thead><tbody id="rows">
+<tr><td>Ada Lovelace</td><td>Notizbuch</td><td>12,00 €</td></tr>
+<tr><td>Grace Hopper</td><td>Kompass</td><td>48,00 €</td></tr>
+<tr><td>Alan Turing</td><td>Rechenschieber</td><td>40,00 €</td></tr></tbody></table>
+<p>Summe: <span id="total">100,00 €</span></p>
+<div id="toast" role="status">Export abgeschlossen: 3 Zeilen als CSV</div></div>
+<div class="spacer"></div>
+<div class="card" id="footer-card"><h2>Hinweise</h2><p>Exportdateien liegen 30 Tage im Archiv.</p></div>
+</main>
+<script>
+const rows=[...document.querySelectorAll('#rows tr')];
+q.addEventListener('input',()=>{let n=0;rows.forEach(r=>{const s=r.textContent.toLowerCase().includes(q.value.toLowerCase());r.style.display=s?'':'none';n+=s});count.textContent=n+' Bestellungen'});
+document.getElementById('export').onclick=()=>setTimeout(()=>toast.style.display='block',600);
+// Absichtlicher Fehler: Rabatt wird addiert statt abgezogen
+discount.onclick=()=>{total.textContent='110,00 €';console.error('discount: expected 90.00, got 110.00')};
+</script></body></html>
