@@ -151,6 +151,15 @@
     return applied;
   };
 
+  // A timed overlay call returns only once its overlay has expired, so the helpers below need no
+  // extra pause after one. For a caption that should stay up while the scenario carries on, the
+  // call is left running in the background and collected here, to be settled before capture ends.
+  const pending = new Set();
+  const background = promise => {
+    const tracked = promise.catch(() => {}).finally(() => pending.delete(tracked));
+    pending.add(tracked);
+  };
+
   const kit = {
     report,
     mode: opts.mode,
@@ -161,10 +170,10 @@
       await page.screencast.showChapter(title, { description, duration: ms * pace });
     },
 
-    /** Small caption at the bottom naming what happens next. Does not block the page. */
+    /** Small caption at the bottom naming what happens next. It stays up while the next actions run. */
     async step(label, ms = 1800) {
       mark(`step: ${label}`);
-      await page.screencast.showOverlay(badge(label, 'info', 'bottom-left'), { duration: ms * pace });
+      background(page.screencast.showOverlay(badge(label, 'info', 'bottom-left'), { duration: ms * pace }));
       await page.waitForTimeout(350 * pace);
     },
 
@@ -230,7 +239,6 @@
       mark(`highlight${label ? ': ' + label : ''}`);
       const overlay = await page.screencast.showOverlay(html, sticky ? {} : { duration: ms * pace });
       if (sticky) return overlay;
-      await page.waitForTimeout(ms * pace);
     },
 
     /** A note pinned to a corner. tone: info | good | bad. Sticky notes return a disposable. */
@@ -238,7 +246,6 @@
       mark(`note: ${label}`);
       const overlay = await page.screencast.showOverlay(badge(label, tone, position), sticky ? {} : { duration: ms * pace });
       if (sticky) return overlay;
-      await page.waitForTimeout(ms * pace);
     },
 
     /**
@@ -253,7 +260,6 @@
       report.checks.push({ t: now(), label, ok, detail });
       mark(`${ok ? 'pass' : 'fail'}: ${label}`);
       await page.screencast.showOverlay(badge(`${ok ? '✓' : '✗'} ${label}`, ok ? 'good' : 'bad', 'bottom'), { duration: 1800 * pace });
-      await page.waitForTimeout(1800 * pace);
       return ok;
     },
   };
@@ -261,7 +267,11 @@
   const start = async () => {
     await page.setViewportSize(opts.size);
     // Load before capture starts, so the video opens on the app and not on a blank page.
-    if (opts.url) await page.goto(opts.url);
+    if (opts.url) {
+      await page.goto(opts.url);
+      // Give late requests a moment to settle, so the first seconds are not a half-loaded page.
+      await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+    }
     if (opts.capture) await page.screencast.start({ path: opts.out, size: opts.size, fps: opts.fps || preset.fps });
     t0 = Date.now();
     await page.screencast.showOverlay(PULSE_KEYFRAMES);
@@ -281,7 +291,6 @@
       await page.screencast.showOverlay(
         `<div style="position:absolute;left:16px;right:16px;bottom:16px;padding:12px 16px;background:${TONES.bad};color:#fff;` +
         `border-radius:10px;${FONT};font-size:15px"><strong>${text.errors} (${errors.length})</strong>${lines}</div>`, { duration: 3200 });
-      await page.waitForTimeout(3200);
     }
   };
 
@@ -296,10 +305,12 @@
       // Show the failure in the video itself: a recording that just ends looks like a success.
       try {
         await page.screencast.showOverlay(badge(`${text.aborted}: ${report.error}`, 'bad', 'bottom'), { duration: 2600 });
-        await page.waitForTimeout(2600);
       } catch {}
     }
+    // Let a caption that is still on screen run out, so the video does not end mid-fade.
+    await Promise.all([...pending]);
     try { if (!report.error) await finish(); } catch (e) { report.error = firstLine(e); }
+    // Everything after this moment is dead time; record.mjs cuts the video here.
     report.durationMs = now();
     try { await page.screencast.hideActions(); } catch {}
     if (opts.capture) await page.screencast.stop();

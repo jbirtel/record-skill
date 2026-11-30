@@ -21,12 +21,13 @@ Ablauf einer echten App.
 | Node.js 20 oder neuer | führt die Scripts aus | ja |
 | pnpm oder npm | installiert die Playwright CLI in den Skill-Ordner | ja |
 | Playwright CLI (`@playwright/cli`) und Chromium | Aufnahme | ja, installiert das Setup-Script |
-| ffmpeg | Umwandlung nach MP4 oder GIF (`--mp4`, `--gif`) | nein, auf Wunsch per `--with-ffmpeg` |
+| ffmpeg | schneidet das eingefrorene Ende ab; Umwandlung nach MP4 oder GIF (`--mp4`, `--gif`) | nein, auf Wunsch per `--with-ffmpeg` |
 | GitHub CLI 2.99 oder neuer | Video an einen Pull Request hängen (`--attach`) | nein |
 | Cap CLI | Aufnahme und Teilen über Cap, siehe [references/cap.md](references/cap.md) | nein |
 
 Aufnahme und Prüfung der Videos brauchen kein ffmpeg: Die Prüf-Frames zieht der Skill, indem er
-das Video im Browser abspielt.
+das Video im Browser abspielt. Ohne ffmpeg bleibt am Ende jedes Videos etwa eine Sekunde Standbild
+stehen, weil die Aufnahme kurz nachläuft; mit ffmpeg wird sie verlustfrei abgeschnitten.
 
 ## Einbau
 

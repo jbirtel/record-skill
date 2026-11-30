@@ -70,7 +70,7 @@ The kit:
 | Call | Effect |
 | --- | --- |
 | `kit.chapter(title, description?, ms?)` | Full-screen card over the blurred page. Between sections. |
-| `kit.step(label, ms?)` | Caption at the bottom left naming what happens next. |
+| `kit.step(label, ms?)` | Caption at the bottom left naming what happens next. It stays up while the following actions run. |
 | `kit.check(label, fn)` | Runs `fn`, shows a green or red badge, records the result. Passes unless `fn` throws or returns `false`. Returns `true`/`false` and never stops the recording. |
 | `kit.zoomTo(locator, { scale, ms, hold })` | Camera zooms onto the element. Scale defaults to 2 and is capped so the element fits. |
 | `kit.panTo(locator, { ms, hold })` | Camera moves to another element at the current zoom. |
@@ -90,6 +90,9 @@ Things that make the difference between a clip and a proof:
   follow a later camera move.
 - **Zoom out before navigating or scrolling**, so the camera and the page do not fight.
 - **Keep it short.** 15 to 40 seconds is plenty for one point. Cut steps that prove nothing.
+- **Do not pad.** `chapter`, `check`, `highlight` and `note` already hold for as long as they are
+  shown, so no `kit.hold` is needed after them. The frozen tail after the last step is cut off
+  automatically when ffmpeg is installed.
 - **Write captions in the language the user writes in**, and pass `--lang en` if that is English
   (it controls the built-in texts such as the summary card).
 - In `bug` mode a failing check is the goal, not a problem. Do not "fix" the scenario until it passes.

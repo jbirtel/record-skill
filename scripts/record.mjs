@@ -38,6 +38,7 @@ Options
   --headed            show the browser window while recording
   --no-capture        run the scenario without Playwright's video, for an external recorder such as Cap
   --frames <n>        still frames to extract for review, default 6, 0 to skip
+  --no-trim           keep the frozen tail after the scenario (it is cut by default when ffmpeg is on PATH)
   --mp4, --gif        also convert the video (needs ffmpeg on PATH)
   --demo              serve the bundled demo page; without --scenario it runs the mode's template
 `;
@@ -49,6 +50,7 @@ const { values: arg } = parseArgs({
     state: { type: 'string' }, config: { type: 'string' }, headed: { type: 'boolean', default: false },
     'no-capture': { type: 'boolean', default: false }, frames: { type: 'string', default: '6' },
     mp4: { type: 'boolean', default: false }, gif: { type: 'boolean', default: false },
+    trim: { type: 'boolean', default: true }, 'no-trim': { type: 'boolean', default: false },
     demo: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false },
   },
 });
@@ -67,6 +69,7 @@ const sizeMatch = /^(\d+)x(\d+)$/.exec(arg.size);
 if (!sizeMatch) fail('--size must look like 1280x800');
 const size = { width: Number(sizeMatch[1]), height: Number(sizeMatch[2]) };
 const capture = !arg['no-capture'];
+if (arg['no-trim']) arg.trim = false;
 const frameCount = Number(arg.frames);
 
 const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
@@ -133,6 +136,26 @@ try {
   if (capture) {
     if (!fs.existsSync(out) || fs.statSync(out).size === 0) throw new Error(report.error || `No video was written to ${out}`);
     result.video = out;
+
+    // The capture keeps running for a moment after the scenario is over, which shows as a frozen
+    // tail. Cutting the end needs no re-encoding, so it is quick and lossless, but it needs ffmpeg.
+    const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { encoding: 'utf8' }).status === 0;
+    if (hasFfmpeg && arg.trim && !report.error) {
+      const end = report.durationMs / 1000 + 0.2;
+      const probed = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out], { encoding: 'utf8' });
+      const length = Number((probed.stdout || '').trim());
+      if (length - end > 0.2) {
+        const cut = out.replace(/(\.[^.]+)$/, '.cut$1');
+        const r = spawnSync('ffmpeg', ['-y', '-i', out, '-t', end.toFixed(3), '-c', 'copy', cut], { encoding: 'utf8' });
+        if (r.status === 0 && fs.existsSync(cut) && fs.statSync(cut).size > 0) {
+          fs.renameSync(cut, out);
+          result.trimmedS = Math.round((length - end) * 10) / 10;
+        } else {
+          fs.rmSync(cut, { force: true });
+          warnings.push('ffmpeg could not trim the end of the video; it was left as recorded.');
+        }
+      }
+    }
     result.sizeMB = Math.round(fs.statSync(out).size / 1024 / 1024 * 100) / 100;
     if (result.sizeMB > 10) warnings.push('Video is over 10 MB, the GitHub attachment limit on free plans. Shorten the scenario or lower --size / --fps.');
 
@@ -146,7 +169,6 @@ try {
     }
 
     if (arg.mp4 || arg.gif) {
-      const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { encoding: 'utf8' }).status === 0;
       if (!hasFfmpeg) warnings.push('ffmpeg was not found on PATH, so --mp4 / --gif were skipped.');
       const base = out.replace(/\.[^.]+$/, '');
       if (hasFfmpeg && arg.mp4) {
