@@ -19,7 +19,7 @@
   const PRESETS = {
     // Proof of a defect: every action is named and its target outlined in red.
     bug: {
-      fps: 30, typeDelay: 50, pace: 1,
+      fps: 60, typeDelay: 50, pace: 1,
       actions: {
         duration: 750, position: 'top-right',
         style: { point: pulse('#e11d48', 750), highlight: 'outline:2px solid #e11d48;background:rgba(225,29,72,.08)', title: 'font-size:15px' },
@@ -27,7 +27,7 @@
     },
     // Proof that a flow works: brisk, actions named, checks shown as badges.
     e2e: {
-      fps: 30, typeDelay: 30, pace: 0.8,
+      fps: 60, typeDelay: 30, pace: 0.8,
       actions: {
         duration: 650, position: 'top-right',
         style: { point: pulse('#2563eb', 650), highlight: 'outline:2px solid #2563eb;background:rgba(37,99,235,.08)', title: 'font-size:15px' },
@@ -35,7 +35,7 @@
     },
     // A person should be able to follow along: slow, no callouts, only cursor and click pulse.
     'user-testing': {
-      fps: 30, typeDelay: 110, pace: 1.5,
+      fps: 60, typeDelay: 110, pace: 1.5,
       actions: { duration: 1100, style: { point: pulse('#1f2937', 1100), title: 'display:none' } },
     },
     // Showcase: smooth, cursor with click pulse, camera moves carry the story.
@@ -82,7 +82,12 @@
   // the browser's top layer, which a transform on <html> does not reach, so for a target inside
   // one of those the host is that top-layer element instead.
   // State lives on window and on the host element, so a navigation resets it with the page.
-  const camera = async (locator, { scale = 2, ms = 700, hold = 1200, keepScale = false } = {}) => {
+  //
+  // A move takes a full second and eases in and out symmetrically (ease-in-out cubic). Shorter or
+  // front-loaded moves read as a jump once the video is played back.
+  const CAMERA_MS = 1000;
+  const CAMERA_EASE = 'cubic-bezier(.65,0,.35,1)';
+  const camera = async (locator, { scale = 2, ms = CAMERA_MS, hold = 1200, keepScale = false } = {}) => {
     await locator.waitFor({ state: 'visible', timeout: 5000 });
     const applied = await locator.evaluate((el, o) => {
       const root = document.documentElement;
@@ -94,7 +99,7 @@
         delete active.__recordCam;
       }
       window.__recordCamHost = host;
-      const ease = 'cubic-bezier(.45,0,.2,1)';
+      const ease = o.ease;
       const vw = innerWidth, vh = innerHeight, b = el.getBoundingClientRect();
 
       if (host === root) {
@@ -139,7 +144,7 @@
       host.style.translate = `${tx}px ${ty}px`;
       Object.assign(cam, { s, tx, ty });
       return s;
-    }, { scale, ms, keepScale });
+    }, { scale, ms, keepScale, ease: CAMERA_EASE });
     await page.waitForTimeout(ms + 80);
     mark(keepScale ? 'pan' : 'zoom');
     if (hold) await page.waitForTimeout(hold * pace);
@@ -179,11 +184,10 @@
     panTo: (locator, o) => camera(locator, { ...o, keepScale: true }),
 
     /** Return to the normal, unzoomed view and restore the page's own styles. */
-    async zoomOut({ ms = 700 } = {}) {
-      const was = await page.evaluate(d => {
+    async zoomOut({ ms = CAMERA_MS } = {}) {
+      const was = await page.evaluate(([d, ease]) => {
         const host = window.__recordCamHost;
         if (!host || !host.__recordCam) return false;
-        const ease = 'cubic-bezier(.45,0,.2,1)';
         if (host === document.documentElement) {
           host.style.transition = `transform ${d}ms ${ease}`;
           host.style.transform = 'translate(0px, 0px) scale(1)';
@@ -193,7 +197,7 @@
           host.style.translate = '0px 0px';
         }
         return true;
-      }, ms);
+      }, [ms, CAMERA_EASE]);
       if (!was) return;
       await page.waitForTimeout(ms + 80);
       await page.evaluate(() => {
