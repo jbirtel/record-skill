@@ -30,7 +30,7 @@ Options
   --scenario <file>   JavaScript file holding one function: async (page, kit) => { ... }
   --url <url>         page to open before recording starts
   --out <file>        output video, default recordings/<mode>-<scenario>-<timestamp>.webm
-  --size <WxH>        frame size, default 1280x800
+  --size <WxH>        window and frame size, default 1920x1080
   --fps <n>           frame rate, default depends on the mode
   --lang <de|en>      language of built-in captions, default de
   --state <file>      storage state (login) saved with "playwright-cli state-save"
@@ -46,7 +46,7 @@ Options
 const { values: arg } = parseArgs({
   options: {
     mode: { type: 'string' }, scenario: { type: 'string' }, url: { type: 'string' }, out: { type: 'string' },
-    size: { type: 'string', default: '1280x800' }, fps: { type: 'string' }, lang: { type: 'string', default: 'de' },
+    size: { type: 'string', default: '1920x1080' }, fps: { type: 'string' }, lang: { type: 'string', default: 'de' },
     state: { type: 'string' }, config: { type: 'string' }, headed: { type: 'boolean', default: false },
     'no-capture': { type: 'boolean', default: false }, frames: { type: 'string', default: '6' },
     mp4: { type: 'boolean', default: false }, gif: { type: 'boolean', default: false },
@@ -66,7 +66,7 @@ if (arg.demo && !arg.scenario) arg.scenario = path.join(SKILL, 'assets', 'templa
 if (!arg.scenario) fail('--scenario <file> is required (or use --demo)');
 if (!fs.existsSync(arg.scenario)) fail(`Scenario file not found: ${arg.scenario}`);
 const sizeMatch = /^(\d+)x(\d+)$/.exec(arg.size);
-if (!sizeMatch) fail('--size must look like 1280x800');
+if (!sizeMatch) fail('--size must look like 1920x1080');
 const size = { width: Number(sizeMatch[1]), height: Number(sizeMatch[2]) };
 const capture = !arg['no-capture'];
 if (arg['no-trim']) arg.trim = false;
@@ -157,7 +157,7 @@ try {
       }
     }
     result.sizeMB = Math.round(fs.statSync(out).size / 1024 / 1024 * 100) / 100;
-    if (result.sizeMB > 10) warnings.push('Video is over 10 MB, the GitHub attachment limit on free plans. Shorten the scenario or lower --size / --fps.');
+    if (result.sizeMB > 10) warnings.push('Video is over 10 MB, the GitHub attachment limit on free plans. Shorten the scenario, use --mp4 (much smaller), or lower --size / --fps.');
 
     if (frameCount > 0) {
       try {

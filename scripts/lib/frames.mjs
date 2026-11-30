@@ -50,7 +50,7 @@ const GRAB = `async page => {
  * so the agent can always look at what was actually recorded before calling the video done.
  * Frames are taken at the recording's marks (chapters, checks, camera moves) plus the last frame.
  */
-export async function extractFrames({ video, marks = [], count = 6, size = { width: 1280, height: 800 }, workDir }) {
+export async function extractFrames({ video, marks = [], count = 6, size = { width: 1920, height: 1080 }, workDir }) {
   const outDir = video.replace(/\.[^.]+$/, '') + '.frames';
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });

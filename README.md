@@ -104,7 +104,7 @@ Ergebnis je Aufnahme:
 | `<name>.report.json` | Prüfungen, Konsolenfehler, Zeitmarken, Abbruchgrund |
 | `<name>.frames/` | Standbilder an jedem Kapitel, jeder Prüfung und jeder Kamerafahrt |
 
-Exit-Codes: 0 aufgenommen, 2 aufgenommen mit fehlgeschlagenen Prüfungen, 1 Abbruch oder
+Aufgenommen wird in 1920x1080 mit 60 Bildern pro Sekunde. Exit-Codes: 0 aufgenommen, 2 aufgenommen mit fehlgeschlagenen Prüfungen, 1 Abbruch oder
 Werkzeugfehler. Alle Optionen zeigt `node scripts/record.mjs --help`.
 
 ## Aufbau

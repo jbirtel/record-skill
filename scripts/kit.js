@@ -2,19 +2,24 @@
 // script that `playwright-cli run-code` executes. That sandbox has no require/import/process,
 // so everything here must be self-contained and only use `page` plus plain JavaScript.
 (page, opts) => {
+  // Captions, labels and the click pulse are drawn in page pixels. They are designed for a frame
+  // 1280 px wide and scaled with the frame, so they look the same size in a 1920 px recording.
+  const ui = opts.size.width / 1280;
+  const z = n => `${Math.round(n * ui * 10) / 10}px`;
+
   // Every click gets a pulse ring: a dot at the click point with a ring that grows and fades.
   // It starts a moment late so that it appears when the animated cursor arrives, not before.
   // The white edge keeps the ring visible on buttons of the same colour.
   const PULSE_DELAY = 200;
   const pulse = (color, duration) =>
-    `box-sizing:border-box;border:3px solid ${color};border-radius:50%;` +
-    `background:radial-gradient(circle,${color} 0 4px,transparent 5px);` +
-    'box-shadow:0 0 0 2px rgba(255,255,255,.85),inset 0 0 0 2px rgba(255,255,255,.85);' +
+    `box-sizing:border-box;border:${z(3)} solid ${color};border-radius:50%;` +
+    `background:radial-gradient(circle,${color} 0 ${z(4)},transparent ${z(5)});` +
+    `box-shadow:0 0 0 ${z(2)} rgba(255,255,255,.85),inset 0 0 0 ${z(2)} rgba(255,255,255,.85);` +
     `animation:record-pulse ${Math.max(400, duration - PULSE_DELAY)}ms ease-out ${PULSE_DELAY}ms both`;
   // The animation itself has to be defined in a stylesheet. An overlay that holds only a <style>
   // element puts it into the same layer Playwright draws the click point in.
-  const PULSE_KEYFRAMES = '<style>@keyframes record-pulse{0%{width:8px;height:8px;opacity:0}15%{opacity:1}' +
-    '70%{opacity:.9}100%{width:64px;height:64px;opacity:0}}</style>';
+  const PULSE_KEYFRAMES = `<style>@keyframes record-pulse{0%{width:${z(8)};height:${z(8)};opacity:0}15%{opacity:1}` +
+    `70%{opacity:.9}100%{width:${z(64)};height:${z(64)};opacity:0}}</style>`;
 
   const PRESETS = {
     // Proof of a defect: every action is named and its target outlined in red.
@@ -22,7 +27,7 @@
       fps: 60, typeDelay: 50, pace: 1,
       actions: {
         duration: 750, position: 'top-right',
-        style: { point: pulse('#e11d48', 750), highlight: 'outline:2px solid #e11d48;background:rgba(225,29,72,.08)', title: 'font-size:15px' },
+        style: { point: pulse('#e11d48', 750), highlight: 'outline:2px solid #e11d48;background:rgba(225,29,72,.08)', title: `font-size:${z(15)}` },
       },
     },
     // Proof that a flow works: brisk, actions named, checks shown as badges.
@@ -30,7 +35,7 @@
       fps: 60, typeDelay: 30, pace: 0.8,
       actions: {
         duration: 650, position: 'top-right',
-        style: { point: pulse('#2563eb', 650), highlight: 'outline:2px solid #2563eb;background:rgba(37,99,235,.08)', title: 'font-size:15px' },
+        style: { point: pulse('#2563eb', 650), highlight: 'outline:2px solid #2563eb;background:rgba(37,99,235,.08)', title: `font-size:${z(15)}` },
       },
     },
     // A person should be able to follow along: slow, no callouts, only cursor and click pulse.
@@ -68,13 +73,13 @@
   page.on('pageerror', e => report.pageErrors.push({ t: now(), text: firstLine(e) }));
 
   const POSITIONS = {
-    'top-left': 'top:16px;left:16px', 'top-right': 'top:16px;right:16px',
-    'bottom-left': 'bottom:16px;left:16px', 'bottom-right': 'bottom:16px;right:16px',
-    bottom: 'bottom:24px;left:50%;transform:translateX(-50%)', top: 'top:16px;left:50%;transform:translateX(-50%)',
+    'top-left': `top:${z(16)};left:${z(16)}`, 'top-right': `top:${z(16)};right:${z(16)}`,
+    'bottom-left': `bottom:${z(16)};left:${z(16)}`, 'bottom-right': `bottom:${z(16)};right:${z(16)}`,
+    bottom: `bottom:${z(24)};left:50%;transform:translateX(-50%)`, top: `top:${z(16)};left:50%;transform:translateX(-50%)`,
   };
   const badge = (label, tone, position) =>
-    `<div style="position:absolute;${POSITIONS[position] || POSITIONS.bottom};max-width:70%;padding:10px 16px;` +
-    `background:${TONES[tone] || TONES.info};color:#fff;border-radius:10px;${FONT};font-size:16px;line-height:1.35;` +
+    `<div style="position:absolute;${POSITIONS[position] || POSITIONS.bottom};max-width:70%;padding:${z(10)} ${z(16)};` +
+    `background:${TONES[tone] || TONES.info};color:#fff;border-radius:${z(10)};${FONT};font-size:${z(16)};line-height:1.35;` +
     `box-shadow:0 6px 24px rgba(0,0,0,.25)">${esc(label)}</div>`;
 
   // Camera. Zoom scales the page itself, so text stays sharp (the page is scaled, not the video).
@@ -229,13 +234,13 @@
       await locator.waitFor({ state: 'visible', timeout: 5000 });
       const b = await locator.boundingBox();
       const vp = page.viewportSize();
-      const below = b.y + b.height + 52 < vp.height;
+      const below = b.y + b.height + 52 * ui < vp.height;
       const html =
         `<div style="position:absolute;left:${b.x - 4}px;top:${b.y - 4}px;width:${b.width + 8}px;height:${b.height + 8}px;` +
-        `outline:3px solid ${color};border-radius:8px;box-shadow:0 0 0 6px ${color}22"></div>` +
+        `outline:${z(3)} solid ${color};border-radius:8px;box-shadow:0 0 0 ${z(6)} ${color}22"></div>` +
         (label ? `<div style="position:absolute;left:${Math.max(8, Math.min(vp.width - 8, b.x + b.width / 2))}px;` +
-          `top:${below ? b.y + b.height + 14 : b.y - 50}px;transform:translateX(-50%);padding:8px 14px;background:${color};` +
-          `color:#fff;border-radius:8px;${FONT};font-size:15px;white-space:nowrap">${esc(label)}</div>` : '');
+          `top:${below ? b.y + b.height + 14 * ui : b.y - 50 * ui}px;transform:translateX(-50%);padding:${z(8)} ${z(14)};background:${color};` +
+          `color:#fff;border-radius:${z(8)};${FONT};font-size:${z(15)};white-space:nowrap">${esc(label)}</div>` : '');
       mark(`highlight${label ? ': ' + label : ''}`);
       const overlay = await page.screencast.showOverlay(html, sticky ? {} : { duration: ms * pace });
       if (sticky) return overlay;
@@ -287,10 +292,10 @@
     const errors = [...report.consoleErrors, ...report.pageErrors];
     if (opts.mode === 'bug' && errors.length) {
       mark('console-errors');
-      const lines = errors.slice(0, 3).map(e => `<div style="margin-top:6px;font-family:ui-monospace,Consolas,monospace;font-size:13px">${esc(e.text)}</div>`).join('');
+      const lines = errors.slice(0, 3).map(e => `<div style="margin-top:${z(6)};font-family:ui-monospace,Consolas,monospace;font-size:${z(13)}">${esc(e.text)}</div>`).join('');
       await page.screencast.showOverlay(
-        `<div style="position:absolute;left:16px;right:16px;bottom:16px;padding:12px 16px;background:${TONES.bad};color:#fff;` +
-        `border-radius:10px;${FONT};font-size:15px"><strong>${text.errors} (${errors.length})</strong>${lines}</div>`, { duration: 3200 });
+        `<div style="position:absolute;left:${z(16)};right:${z(16)};bottom:${z(16)};padding:${z(12)} ${z(16)};background:${TONES.bad};color:#fff;` +
+        `border-radius:${z(10)};${FONT};font-size:${z(15)}"><strong>${text.errors} (${errors.length})</strong>${lines}</div>`, { duration: 3200 });
     }
   };
 

@@ -103,7 +103,8 @@ Things that make the difference between a clip and a proof:
 node <skill-dir>/scripts/record.mjs --mode <mode> --scenario <file> --url <app-url> --out recordings/<name>.webm
 ```
 
-Useful options: `--size 1280x800`, `--state <file>` for a saved login, `--config <file>` for a
+Recordings are 1920x1080 by default (`--size` overrides that when a flow needs another shape).
+Useful options: `--state <file>` for a saved login, `--config <file>` for a
 playwright-cli config (set `bypassCSP` there if a strict Content Security Policy hides the
 overlays), `--headed` to watch, `--mp4` / `--gif` to convert when ffmpeg is installed. Run with
 `--help` for the full list.
