@@ -80,6 +80,10 @@ The kit:
 | `kit.type(locator, text)` | Types like a person at the mode's speed. |
 | `kit.hold(ms)` | Pause so the viewer can take in the state. |
 
+Text stays on screen long enough to read: about a second plus 60 ms per character, and at least
+2.5 seconds. Pass `ms` only when a text should stay longer or shorter than that. Keep captions
+short all the same; a long sentence holds the video up for as long as it takes to read.
+
 Things that make the difference between a clip and a proof:
 
 - **Say what is expected before showing what happens.** A red total means nothing unless the

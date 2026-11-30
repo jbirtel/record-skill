@@ -156,10 +156,17 @@
     return applied;
   };
 
+  // How long text stays on screen. A viewer needs time to find the text and then to read it, so
+  // the time grows with its length: a second to notice it plus 60 ms per character (about 17
+  // characters a second, the usual pace for subtitles), and never less than `min`. The mode's pace
+  // may lengthen this but never shortens it; a brisk mode must still be readable.
+  const readMs = (shown, min = 2500) => Math.max(min, 1000 + 60 * String(shown).length) * Math.max(1, pace);
+
   // A timed overlay call returns only once its overlay has expired, so the helpers below need no
   // extra pause after one. For a caption that should stay up while the scenario carries on, the
   // call is left running in the background and collected here, to be settled before capture ends.
   const pending = new Set();
+  let caption = null;
   const background = promise => {
     const tracked = promise.catch(() => {}).finally(() => pending.delete(tracked));
     pending.add(tracked);
@@ -170,15 +177,20 @@
     mode: opts.mode,
 
     /** Full-screen chapter card over a blurred page. Use between sections of the story. */
-    async chapter(title, description = '', ms = 1600) {
+    async chapter(title, description = '', ms = readMs(`${title} ${description}`)) {
       mark(`chapter: ${title}`);
-      await page.screencast.showChapter(title, { description, duration: ms * pace });
+      await page.screencast.showChapter(title, { description, duration: ms });
     },
 
     /** Small caption at the bottom naming what happens next. It stays up while the next actions run. */
-    async step(label, ms = 1800) {
+    async step(label, ms = readMs(label)) {
       mark(`step: ${label}`);
-      background(page.screencast.showOverlay(badge(label, 'info', 'bottom-left'), { duration: ms * pace }));
+      // Captions share one spot, so a new one replaces the one before instead of covering it.
+      if (caption) await caption.remove();
+      const overlay = await page.screencast.showOverlay(badge(label, 'info', 'bottom-left'));
+      const mine = { remove: async () => { if (caption === mine) caption = null; await overlay.dispose().catch(() => {}); } };
+      caption = mine;
+      background(page.waitForTimeout(ms).then(() => (caption === mine ? mine.remove() : null)));
       await page.waitForTimeout(350 * pace);
     },
 
@@ -230,7 +242,7 @@
      * the box is placed where the element is right now and does not follow a later zoom.
      * With { sticky: true } it stays until you call dispose() on the returned object.
      */
-    async highlight(locator, label = '', { ms = 2200, color = '#2563eb', sticky = false } = {}) {
+    async highlight(locator, label = '', { ms = label ? readMs(label) : 1500, color = '#2563eb', sticky = false } = {}) {
       await locator.waitFor({ state: 'visible', timeout: 5000 });
       const b = await locator.boundingBox();
       const vp = page.viewportSize();
@@ -242,14 +254,14 @@
           `top:${below ? b.y + b.height + 14 * ui : b.y - 50 * ui}px;transform:translateX(-50%);padding:${z(8)} ${z(14)};background:${color};` +
           `color:#fff;border-radius:${z(8)};${FONT};font-size:${z(15)};white-space:nowrap">${esc(label)}</div>` : '');
       mark(`highlight${label ? ': ' + label : ''}`);
-      const overlay = await page.screencast.showOverlay(html, sticky ? {} : { duration: ms * pace });
+      const overlay = await page.screencast.showOverlay(html, sticky ? {} : { duration: ms });
       if (sticky) return overlay;
     },
 
     /** A note pinned to a corner. tone: info | good | bad. Sticky notes return a disposable. */
-    async note(label, { tone = 'info', position = 'top-left', ms = 2200, sticky = false } = {}) {
+    async note(label, { tone = 'info', position = 'top-left', ms = readMs(label), sticky = false } = {}) {
       mark(`note: ${label}`);
-      const overlay = await page.screencast.showOverlay(badge(label, tone, position), sticky ? {} : { duration: ms * pace });
+      const overlay = await page.screencast.showOverlay(badge(label, tone, position), sticky ? {} : { duration: ms });
       if (sticky) return overlay;
     },
 
@@ -264,7 +276,7 @@
       try { ok = (await fn()) !== false; } catch (e) { detail = firstLine(e); }
       report.checks.push({ t: now(), label, ok, detail });
       mark(`${ok ? 'pass' : 'fail'}: ${label}`);
-      await page.screencast.showOverlay(badge(`${ok ? '✓' : '✗'} ${label}`, ok ? 'good' : 'bad', 'bottom'), { duration: 1800 * pace });
+      await page.screencast.showOverlay(badge(`${ok ? '✓' : '✗'} ${label}`, ok ? 'good' : 'bad', 'bottom'), { duration: readMs(label) });
       return ok;
     },
   };
@@ -287,7 +299,8 @@
     if (opts.mode === 'e2e' && report.checks.length) {
       const passed = report.checks.filter(c => c.ok).length;
       mark('summary');
-      await page.screencast.showChapter(text.summary, { description: text.passed(passed, report.checks.length), duration: 2000 });
+      const line = text.passed(passed, report.checks.length);
+      await page.screencast.showChapter(text.summary, { description: line, duration: readMs(`${text.summary} ${line}`, 3000) });
     }
     const errors = [...report.consoleErrors, ...report.pageErrors];
     if (opts.mode === 'bug' && errors.length) {
@@ -295,7 +308,7 @@
       const lines = errors.slice(0, 3).map(e => `<div style="margin-top:${z(6)};font-family:ui-monospace,Consolas,monospace;font-size:${z(13)}">${esc(e.text)}</div>`).join('');
       await page.screencast.showOverlay(
         `<div style="position:absolute;left:${z(16)};right:${z(16)};bottom:${z(16)};padding:${z(12)} ${z(16)};background:${TONES.bad};color:#fff;` +
-        `border-radius:${z(10)};${FONT};font-size:${z(15)}"><strong>${text.errors} (${errors.length})</strong>${lines}</div>`, { duration: 3200 });
+        `border-radius:${z(10)};${FONT};font-size:${z(15)}"><strong>${text.errors} (${errors.length})</strong>${lines}</div>`, { duration: readMs(errors.slice(0, 3).map(e => e.text).join(' '), 4000) });
     }
   };
 
@@ -309,7 +322,7 @@
       mark('aborted');
       // Show the failure in the video itself: a recording that just ends looks like a success.
       try {
-        await page.screencast.showOverlay(badge(`${text.aborted}: ${report.error}`, 'bad', 'bottom'), { duration: 2600 });
+        await page.screencast.showOverlay(badge(`${text.aborted}: ${report.error}`, 'bad', 'bottom'), { duration: readMs(report.error, 3500) });
       } catch {}
     }
     // Let a caption that is still on screen run out, so the video does not end mid-fade.
