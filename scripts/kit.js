@@ -62,10 +62,13 @@
   const FONT = 'font-family:system-ui,-apple-system,Segoe UI,sans-serif';
   const TONES = { info: '#1f2937', good: '#15803d', bad: '#be123c' };
 
-  const report = { mode: opts.mode, marks: [], checks: [], consoleErrors: [], pageErrors: [], error: null };
+  const report = { mode: opts.mode, marks: [], sounds: [], checks: [], consoleErrors: [], pageErrors: [], error: null };
   let t0 = Date.now();
   const now = () => Date.now() - t0;
   const mark = label => report.marks.push({ t: now(), label });
+  // The capture is silent. Moments that should be heard (click, key, error) are noted here and
+  // record.mjs builds the soundtrack from them afterwards.
+  const sound = (kind, early = 0) => report.sounds.push({ t: Math.max(0, now() - early), kind });
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const firstLine = e => String((e && e.message) || e).split('\n')[0].slice(0, 200);
 
@@ -261,6 +264,7 @@
     /** A note pinned to a corner. tone: info | good | bad. Sticky notes return a disposable. */
     async note(label, { tone = 'info', position = 'top-left', ms = readMs(label), sticky = false } = {}) {
       mark(`note: ${label}`);
+      if (tone === 'bad') sound('error');
       const overlay = await page.screencast.showOverlay(badge(label, tone, position), sticky ? {} : { duration: ms });
       if (sticky) return overlay;
     },
@@ -276,19 +280,41 @@
       try { ok = (await fn()) !== false; } catch (e) { detail = firstLine(e); }
       report.checks.push({ t: now(), label, ok, detail });
       mark(`${ok ? 'pass' : 'fail'}: ${label}`);
+      if (!ok) sound('error');
       await page.screencast.showOverlay(badge(`${ok ? '✓' : '✗'} ${label}`, ok ? 'good' : 'bad', 'bottom'), { duration: readMs(label) });
       return ok;
     },
   };
 
   const LEAD_MS = 1000;
+  // Clicks and key presses are heard where they really happen: the page reports each mouse-down
+  // and key-down itself. That also covers actions the scenario makes with plain Playwright calls
+  // and pages inside iframes, and it survives navigation.
+  const listen = () => {
+    if (window.__recordListening) return;
+    window.__recordListening = true;
+    const tell = kind => { if (typeof window.__recordSound === 'function') window.__recordSound(kind); };
+    addEventListener('mousedown', e => { if (e.isTrusted) tell('click'); }, true);
+    addEventListener('keydown', e => {
+      if (e.isTrusted && !e.repeat && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) tell('key');
+    }, true);
+  };
+
   const start = async () => {
+    // Playwright shows the click point first and presses the button once the callout is over. The
+    // viewer sees the pulse ring as the click, so the click is heard when the ring appears.
+    const clickLead = Math.max(0, preset.actions.duration - PULSE_DELAY);
+    await page.exposeBinding('__recordSound', (source, kind) => { sound(kind, kind === 'click' ? clickLead : 0); });
+    await page.addInitScript(listen);
     await page.setViewportSize(opts.size);
     // Load before capture starts, so the video opens on the app and not on a blank page.
     if (opts.url) {
       await page.goto(opts.url);
       // Give late requests a moment to settle, so the first seconds are not a half-loaded page.
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+    } else {
+      // No navigation, so the page that is already open has to be told directly.
+      await Promise.all(page.frames().map(f => f.evaluate(listen).catch(() => {})));
     }
     if (opts.capture) await page.screencast.start({ path: opts.out, size: opts.size, fps: opts.fps || preset.fps });
     t0 = Date.now();
@@ -308,6 +334,7 @@
     const errors = [...report.consoleErrors, ...report.pageErrors];
     if (opts.mode === 'bug' && errors.length) {
       mark('console-errors');
+      sound('error');
       const lines = errors.slice(0, 3).map(e => `<div style="margin-top:${z(6)};font-family:ui-monospace,Consolas,monospace;font-size:${z(13)}">${esc(e.text)}</div>`).join('');
       await page.screencast.showOverlay(
         `<div style="position:absolute;left:${z(16)};right:${z(16)};bottom:${z(16)};padding:${z(12)} ${z(16)};background:${TONES.bad};color:#fff;` +
@@ -323,6 +350,7 @@
     } catch (e) {
       report.error = firstLine(e);
       mark('aborted');
+      sound('error');
       // Show the failure in the video itself: a recording that just ends looks like a success.
       try {
         await page.screencast.showOverlay(badge(`${text.aborted}: ${report.error}`, 'bad', 'bottom'), { duration: readMs(report.error, 3500) });
