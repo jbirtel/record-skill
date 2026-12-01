@@ -75,13 +75,33 @@
   page.on('console', m => { if (m.type() === 'error') report.consoleErrors.push({ t: now(), text: m.text().slice(0, 300) }); });
   page.on('pageerror', e => report.pageErrors.push({ t: now(), text: firstLine(e) }));
 
-  const POSITIONS = {
-    'top-left': `top:${z(16)};left:${z(16)}`, 'top-right': `top:${z(16)};right:${z(16)}`,
-    'bottom-left': `bottom:${z(16)};left:${z(16)}`, 'bottom-right': `bottom:${z(16)};right:${z(16)}`,
-    bottom: `bottom:${z(24)};left:50%;transform:translateX(-50%)`, top: `top:${z(16)};left:50%;transform:translateX(-50%)`,
+  // Captions, badges and cards are placed inside this area. Normally it is the whole frame. With
+  // --crop it is a band around the page's content, so that they sit next to the component and the
+  // video can afterwards be cut down to what is actually shown (see fitArea below).
+  let area = { x: 0, y: 0, w: opts.size.width, h: opts.size.height };
+  const px = n => `${Math.round(n)}px`;
+  const place = position => {
+    const top = px(area.y + 16 * ui), bottom = px(opts.size.height - area.y - area.h + 16 * ui);
+    const left = px(area.x + 16 * ui), right = px(opts.size.width - area.x - area.w + 16 * ui);
+    const centre = `left:${px(area.x + area.w / 2)};transform:translateX(-50%)`;
+    return {
+      'top-left': `top:${top};left:${left}`, 'top-right': `top:${top};right:${right}`,
+      'bottom-left': `bottom:${bottom};left:${left}`, 'bottom-right': `bottom:${bottom};right:${right}`,
+      top: `top:${top};${centre}`,
+    }[position] || `bottom:${bottom};${centre}`;
   };
+  // A card in the middle of the area. Used with --crop in place of Playwright's full-screen chapter
+  // card, which would fill the whole frame and leave nothing to cut away.
+  const card = (title, description) =>
+    `<div style="position:absolute;left:${px(area.x + area.w / 2)};top:${px(area.y + area.h / 2)};transform:translate(-50%,-50%);` +
+    `width:max-content;max-width:${px(area.w * 0.9)};padding:${z(22)} ${z(30)};background:#111827;color:#fff;border-radius:${z(14)};` +
+    `${FONT};text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.35)"><div style="font-size:${z(26)};font-weight:650">${esc(title)}</div>` +
+    (description ? `<div style="margin-top:${z(8)};font-size:${z(16)};line-height:1.4;opacity:.85">${esc(description)}</div>` : '') + `</div>`;
+  const showCard = (title, description, ms) => opts.crop
+    ? page.screencast.showOverlay(card(title, description), { duration: ms })
+    : page.screencast.showChapter(title, { description, duration: ms });
   const badge = (label, tone, position) =>
-    `<div style="position:absolute;${POSITIONS[position] || POSITIONS.bottom};max-width:70%;padding:${z(10)} ${z(16)};` +
+    `<div style="position:absolute;${place(position)};max-width:${px(area.w * 0.7)};padding:${z(10)} ${z(16)};` +
     `background:${TONES[tone] || TONES.info};color:#fff;border-radius:${z(10)};${FONT};font-size:${z(16)};line-height:1.35;` +
     `box-shadow:0 6px 24px rgba(0,0,0,.25)">${esc(label)}</div>`;
 
@@ -182,7 +202,7 @@
     /** Full-screen chapter card over a blurred page. Use between sections of the story. */
     async chapter(title, description = '', ms = readMs(`${title} ${description}`)) {
       mark(`chapter: ${title}`);
-      await page.screencast.showChapter(title, { description, duration: ms });
+      await showCard(title, description, ms);
     },
 
     /** Small caption at the bottom naming what happens next. It stays up while the next actions run. */
@@ -190,7 +210,8 @@
       mark(`step: ${label}`);
       // Captions share one spot, so a new one replaces the one before instead of covering it.
       if (caption) await caption.remove();
-      const overlay = await page.screencast.showOverlay(badge(label, 'info', 'bottom-left'));
+      // With --crop the caption sits centred under the content, so the cut-out stays balanced.
+      const overlay = await page.screencast.showOverlay(badge(label, 'info', opts.crop ? 'bottom' : 'bottom-left'));
       const mine = { remove: async () => { if (caption === mine) caption = null; await overlay.dispose().catch(() => {}); } };
       caption = mine;
       background(page.waitForTimeout(ms).then(() => (caption === mine ? mine.remove() : null)));
@@ -280,10 +301,47 @@
       try { ok = (await fn()) !== false; } catch (e) { detail = firstLine(e); }
       report.checks.push({ t: now(), label, ok, detail });
       mark(`${ok ? 'pass' : 'fail'}: ${label}`);
+      // With --crop the badge appears where the caption is, so the caption makes way for it.
+      if (opts.crop && caption) await caption.remove();
       if (!ok) sound('error');
       await page.screencast.showOverlay(badge(`${ok ? '✓' : '✗'} ${label}`, ok ? 'good' : 'bad', 'bottom'), { duration: readMs(label) });
       return ok;
     },
+  };
+
+  // --crop: find where the page's content is and put the overlay area around it. Only things that
+  // show something count (text, images, form controls), not the wrappers around them, which often
+  // span the full width. This only decides where captions go; what the video is finally cut to is
+  // measured from the recorded picture, so a tooltip that opens later is still inside.
+  const fitArea = async () => {
+    const box = await page.evaluate(() => {
+      let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+      const add = r => {
+        if (r.width < 1 || r.height < 1 || r.right < 0 || r.bottom < 0 || r.left > innerWidth || r.top > innerHeight) return;
+        x1 = Math.min(x1, r.left); y1 = Math.min(y1, r.top); x2 = Math.max(x2, r.right); y2 = Math.max(y2, r.bottom);
+      };
+      const range = document.createRange();
+      for (const el of document.body.querySelectorAll('*')) {
+        const style = getComputedStyle(el);
+        if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) continue;
+        const rect = el.getBoundingClientRect();
+        // An empty element counts too (a coloured box, an icon), unless it is a full-width spacer.
+        if (/^(IMG|SVG|CANVAS|VIDEO|IFRAME|INPUT|BUTTON|SELECT|TEXTAREA)$/i.test(el.tagName) || (!el.firstChild && rect.width < innerWidth * 0.9)) add(rect);
+        for (const node of el.childNodes) {
+          if (node.nodeType === 3 && node.textContent.trim()) { range.selectNodeContents(node); add(range.getBoundingClientRect()); }
+        }
+      }
+      return x2 > x1 ? { x1, y1, x2, y2 } : null;
+    });
+    if (!box) return;
+    const W = opts.size.width, H = opts.size.height;
+    // Room above and below the content for one row of captions each, and enough width for a
+    // caption of ordinary length to stay on one line.
+    const w = Math.min(W, Math.max(box.x2 - box.x1 + 96 * ui, 720 * ui));
+    const x = Math.max(0, Math.min(W - w, (box.x1 + box.x2) / 2 - w / 2));
+    const y = Math.max(0, box.y1 - 76 * ui), bottom = Math.min(H, box.y2 + 76 * ui);
+    area = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(bottom - y) };
+    report.area = area;
   };
 
   const LEAD_MS = 1000;
@@ -316,10 +374,14 @@
       // No navigation, so the page that is already open has to be told directly.
       await Promise.all(page.frames().map(f => f.evaluate(listen).catch(() => {})));
     }
+    if (opts.crop) await fitArea();
     if (opts.capture) await page.screencast.start({ path: opts.out, size: opts.size, fps: opts.fps || preset.fps });
     t0 = Date.now();
     await page.screencast.showOverlay(PULSE_KEYFRAMES);
-    await page.screencast.showActions(preset.actions);
+    // Playwright pins the action title to a corner of the frame, far from a small component, so
+    // with --crop it is left out; the step captions say what happens.
+    const actions = opts.crop ? { ...preset.actions, style: { ...preset.actions.style, title: 'display:none' } } : preset.actions;
+    await page.screencast.showActions(actions);
     // Open on a second of the untouched page, so a viewer sees where the story starts.
     await page.waitForTimeout(LEAD_MS);
   };
@@ -329,7 +391,7 @@
       const passed = report.checks.filter(c => c.ok).length;
       mark('summary');
       const line = text.passed(passed, report.checks.length);
-      await page.screencast.showChapter(text.summary, { description: line, duration: readMs(`${text.summary} ${line}`, 3000) });
+      await showCard(text.summary, line, readMs(`${text.summary} ${line}`, 3000));
     }
     const errors = [...report.consoleErrors, ...report.pageErrors];
     if (opts.mode === 'bug' && errors.length) {
@@ -337,7 +399,8 @@
       sound('error');
       const lines = errors.slice(0, 3).map(e => `<div style="margin-top:${z(6)};font-family:ui-monospace,Consolas,monospace;font-size:${z(13)}">${esc(e.text)}</div>`).join('');
       await page.screencast.showOverlay(
-        `<div style="position:absolute;left:${z(16)};right:${z(16)};bottom:${z(16)};padding:${z(12)} ${z(16)};background:${TONES.bad};color:#fff;` +
+        `<div style="position:absolute;left:${px(area.x + 16 * ui)};width:${px(area.w - 32 * ui)};box-sizing:border-box;` +
+        `bottom:${px(opts.size.height - area.y - area.h + 16 * ui)};padding:${z(12)} ${z(16)};background:${TONES.bad};color:#fff;` +
         `border-radius:${z(10)};${FONT};font-size:${z(15)}"><strong>${text.errors} (${errors.length})</strong>${lines}</div>`, { duration: readMs(errors.slice(0, 3).map(e => e.text).join(' '), 4000) });
     }
   };

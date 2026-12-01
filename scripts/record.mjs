@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { detectCrop } from './lib/crop.mjs';
 import { extractFrames } from './lib/frames.mjs';
 import { session } from './lib/pwcli.mjs';
 import { serve } from './lib/serve.mjs';
@@ -14,6 +15,9 @@ import { writeSoundtrack } from './lib/sound.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.dirname(HERE);
+// Air left around the content by --crop, in pixels of a frame 1280 wide. Enough to let the
+// component breathe, far less than the empty page around it.
+const CROP_MARGIN = 48;
 const MODES = ['bug', 'e2e', 'user-testing', 'feature'];
 
 const HELP = `Record a proof or demo video of a web app.
@@ -39,6 +43,8 @@ Options
   --headed            show the browser window while recording
   --no-capture        run the scenario without Playwright's video, for an external recorder such as Cap
   --frames <n>        still frames to extract for review, default 6, 0 to skip
+  --crop              cut the video down to what is shown, for a single component on an empty page
+                      (a Storybook story); captions move next to the content. Needs ffmpeg
   --no-trim           keep the frozen tail after the scenario (it is cut by default)
   --no-sound          leave the video silent (by default clicks, key presses and error messages are audible)
   --keep-webm         keep the raw WebM capture next to the MP4
@@ -46,7 +52,8 @@ Options
 
 The result is one MP4 (H.264 with AAC sound), which needs ffmpeg on PATH. Without ffmpeg the raw,
 silent WebM capture is kept instead.
-  --demo              serve the bundled demo page; without --scenario it runs the mode's template
+  --demo              serve the bundled demo page; without --scenario it runs the mode's template.
+                      --url may then name another bundled page, e.g. component.html
 `;
 
 const { values: arg } = parseArgs({
@@ -58,7 +65,7 @@ const { values: arg } = parseArgs({
     mp4: { type: 'boolean', default: false }, 'keep-webm': { type: 'boolean', default: false }, gif: { type: 'boolean', default: false },
     sound: { type: 'boolean', default: true }, 'no-sound': { type: 'boolean', default: false },
     trim: { type: 'boolean', default: true }, 'no-trim': { type: 'boolean', default: false },
-    demo: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false },
+    crop: { type: 'boolean', default: false }, demo: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false },
   },
 });
 
@@ -101,7 +108,7 @@ let pw = null;
 try {
   if (arg.demo) {
     demoServer = await serve(path.join(SKILL, 'assets', 'demo'));
-    arg.url = demoServer.url + '/';
+    arg.url = `${demoServer.url}/${/^[\w.-]+\.html$/.test(arg.url || '') ? arg.url : ''}`;
   }
 
   // The scenario file holds a single function. Accept "export default" in front of it and a
@@ -111,7 +118,7 @@ try {
   const kit = fs.readFileSync(path.join(HERE, 'kit.js'), 'utf8');
   const opts = {
     mode: arg.mode, out: out.replaceAll('\\', '/'), size, url: arg.url || null, capture,
-    lang: arg.lang, fps: arg.fps ? Number(arg.fps) : null,
+    lang: arg.lang, fps: arg.fps ? Number(arg.fps) : null, crop: arg.crop,
   };
   const script = path.join(workDir, 'recording.js');
   fs.writeFileSync(script, `async page => {\n  const kit = (\n${kit}\n  )(page, ${JSON.stringify(opts)});\n  const scenario = (\n${scenario}\n  );\n  return await kit.run(scenario);\n}\n`);
@@ -170,10 +177,22 @@ try {
         }
       }
     }
+    // --crop: the capture is always the full window. What it is cut down to is measured from the
+    // picture itself, and the same rectangle is applied to the frames, the GIF and the MP4.
+    let crop = null;
+    if (arg.crop && !hasFfmpeg) warnings.push('--crop needs ffmpeg, so the video was left at full size.');
+    if (arg.crop && hasFfmpeg) {
+      const found = detectCrop(out, size, Math.round(CROP_MARGIN * size.width / 1280));
+      crop = found.rect;
+      if (crop) result.crop = { ...crop, from: `${size.width}x${size.height}` };
+      else warnings.push(`--crop left the video at full size: ${found.reason}.`);
+    }
+    const cropFilter = crop ? `crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}` : null;
+
     // Still frames come from the WebM: the browser used for that cannot play H.264.
     if (frameCount > 0) {
       try {
-        const frames = await extractFrames({ video: out, marks: report.marks, count: frameCount, size, workDir });
+        const frames = await extractFrames({ video: out, marks: report.marks, count: frameCount, size, workDir, clip: crop });
         result.frames = frames.files.map(f => path.resolve(f));
       } catch (e) {
         warnings.push(`Still frames could not be extracted: ${e.message}`);
@@ -181,7 +200,7 @@ try {
     }
 
     if (hasFfmpeg && arg.gif) {
-      const filter = 'fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse';
+      const filter = `${cropFilter ? cropFilter + ',' : ''}fps=12,scale='min(960,iw)':-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse`;
       const r = spawnSync('ffmpeg', ['-y', '-i', out, '-vf', filter, `${base}.gif`], { encoding: 'utf8' });
       if (r.status === 0) result.gif = `${base}.gif`; else warnings.push('ffmpeg could not create the GIF.');
     }
@@ -196,7 +215,7 @@ try {
       } else {
         audio.push('-an');
       }
-      const r = spawnSync('ffmpeg', ['-y', '-i', out, ...audio, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4], { encoding: 'utf8' });
+      const r = spawnSync('ffmpeg', ['-y', '-i', out, ...audio, ...(cropFilter ? ['-vf', cropFilter] : []), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4], { encoding: 'utf8' });
       if (r.status === 0 && fs.existsSync(mp4) && fs.statSync(mp4).size > 0) {
         result.video = mp4;
         if (keepWebm) result.webm = out; else fs.rmSync(out, { force: true });

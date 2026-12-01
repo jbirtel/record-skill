@@ -39,7 +39,9 @@ const GRAB = `async page => {
     }), p.t);
     const s = Math.floor(p.t);
     const file = cfg.outDir + '/' + String(i + 1).padStart(2, '0') + '-' + String(Math.floor(s / 60)) + 'm' + String(s % 60).padStart(2, '0') + 's-' + slug(p.label) + '.png';
-    await page.locator('video').screenshot({ path: file });
+    // With --crop the frames show the same cut-out as the finished video.
+    if (cfg.clip) await page.screenshot({ path: file, clip: { x: cfg.clip.x, y: cfg.clip.y, width: cfg.clip.w, height: cfg.clip.h } });
+    else await page.locator('video').screenshot({ path: file });
     files.push(file);
   }
   return { duration, files };
@@ -50,7 +52,7 @@ const GRAB = `async page => {
  * so the agent can always look at what was actually recorded before calling the video done.
  * Frames are taken at the recording's marks (chapters, checks, camera moves) plus the last frame.
  */
-export async function extractFrames({ video, marks = [], count = 6, size = { width: 1920, height: 1080 }, workDir }) {
+export async function extractFrames({ video, marks = [], count = 6, size = { width: 1920, height: 1080 }, workDir, clip = null }) {
   const outDir = video.replace(/\.[^.]+$/, '') + '.frames';
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
@@ -59,7 +61,7 @@ export async function extractFrames({ video, marks = [], count = 6, size = { wid
   const pw = session(`record-frames-${Date.now().toString(36)}`, workDir);
   try {
     const script = path.join(workDir, 'grab-frames.js');
-    const cfg = { size, url: `${server.url}/__player`, marks, count, outDir: outDir.replaceAll('\\', '/') };
+    const cfg = { size, url: `${server.url}/__player`, marks, count, clip, outDir: outDir.replaceAll('\\', '/') };
     fs.writeFileSync(script, GRAB.replace('__CFG__', JSON.stringify(cfg)));
     const opened = await pw.run(['open']);
     if (!opened.ok) throw new Error(`Could not open a browser for frame extraction: ${opened.err || opened.out}`);
