@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 import { extractFrames } from './lib/frames.mjs';
 import { session } from './lib/pwcli.mjs';
 import { serve } from './lib/serve.mjs';
+import { writeSoundtrack } from './lib/sound.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.dirname(HERE);
@@ -39,6 +40,7 @@ Options
   --no-capture        run the scenario without Playwright's video, for an external recorder such as Cap
   --frames <n>        still frames to extract for review, default 6, 0 to skip
   --no-trim           keep the frozen tail after the scenario (it is cut by default when ffmpeg is on PATH)
+  --no-sound          leave the MP4 silent (by default clicks, key presses and error messages are audible)
   --mp4, --gif        also convert the video (needs ffmpeg on PATH)
   --demo              serve the bundled demo page; without --scenario it runs the mode's template
 `;
@@ -50,6 +52,7 @@ const { values: arg } = parseArgs({
     state: { type: 'string' }, config: { type: 'string' }, headed: { type: 'boolean', default: false },
     'no-capture': { type: 'boolean', default: false }, frames: { type: 'string', default: '6' },
     mp4: { type: 'boolean', default: false }, gif: { type: 'boolean', default: false },
+    sound: { type: 'boolean', default: true }, 'no-sound': { type: 'boolean', default: false },
     trim: { type: 'boolean', default: true }, 'no-trim': { type: 'boolean', default: false },
     demo: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false },
   },
@@ -70,6 +73,7 @@ if (!sizeMatch) fail('--size must look like 1920x1080');
 const size = { width: Number(sizeMatch[1]), height: Number(sizeMatch[2]) };
 const capture = !arg['no-capture'];
 if (arg['no-trim']) arg.trim = false;
+if (arg['no-sound']) arg.sound = false;
 const frameCount = Number(arg.frames);
 
 const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
@@ -172,7 +176,16 @@ try {
       if (!hasFfmpeg) warnings.push('ffmpeg was not found on PATH, so --mp4 / --gif were skipped.');
       const base = out.replace(/\.[^.]+$/, '');
       if (hasFfmpeg && arg.mp4) {
-        const r = spawnSync('ffmpeg', ['-y', '-i', out, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', `${base}.mp4`], { encoding: 'utf8' });
+        // The capture is silent; the soundtrack is built from the moments the kit noted.
+        const audio = [];
+        if (arg.sound && report.sounds?.length) {
+          const wav = path.join(workDir, 'soundtrack.wav');
+          result.sounds = writeSoundtrack(wav, report.sounds, report.durationMs / 1000 + 0.2);
+          audio.push('-i', wav, '-map', '0:v:0', '-map', '1:a:0', '-c:a', 'aac', '-b:a', '128k');
+        } else {
+          audio.push('-an');
+        }
+        const r = spawnSync('ffmpeg', ['-y', '-i', out, ...audio, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', `${base}.mp4`], { encoding: 'utf8' });
         if (r.status === 0) result.mp4 = `${base}.mp4`; else warnings.push('ffmpeg could not create the MP4.');
       }
       if (hasFfmpeg && arg.gif) {
