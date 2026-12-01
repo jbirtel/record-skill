@@ -1,0 +1,30 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Demo-Komponente</title>
+<!-- A single component in the middle of an otherwise empty page, the way Storybook shows a story.
+     Used to try out --crop: node scripts/record.mjs --demo --url component.html --crop ... -->
+<style>
+html,body{height:100%}
+body{font-family:system-ui,sans-serif;margin:0;background:#fff;color:#1a1d21;display:flex;align-items:center;justify-content:center}
+form{display:flex;gap:12px;align-items:flex-start}
+label{display:block;font-size:13px;color:#4b5563;margin-bottom:6px}
+input{font:inherit;padding:8px 10px;border:1px solid #c5cbd3;border-radius:8px;width:240px}
+input[aria-invalid=true]{border-color:#be123c}
+#error{display:none;margin-top:6px;font-size:13px;color:#be123c}
+.tip{position:relative;margin-top:25px}
+button{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid #2563eb;background:#2563eb;color:#fff;cursor:pointer}
+#tooltip{display:none;position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);white-space:nowrap;
+  padding:8px 12px;border-radius:8px;background:#1f2937;color:#fff;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.tip:hover #tooltip,.tip:focus-within #tooltip{display:block}
+</style></head><body>
+<form novalidate>
+  <div><label for="mail">E-Mail-Adresse</label><input id="mail" type="email" placeholder="name@example.com">
+    <div id="error" role="alert">Bitte eine gültige E-Mail-Adresse eingeben</div></div>
+  <div class="tip"><button id="save">Speichern</button><div id="tooltip" role="tooltip">Speichert die Adresse und sendet eine Bestätigung</div></div>
+</form>
+<script>
+document.querySelector('form').onsubmit = e => {
+  e.preventDefault();
+  const bad = !/^\S+@\S+\.\S+$/.test(mail.value);
+  mail.setAttribute('aria-invalid', bad);
+  error.style.display = bad ? 'block' : 'none';
+};
+</script></body></html>
