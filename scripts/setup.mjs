@@ -69,7 +69,7 @@ if (cli) {
 
 // 4. Optional tools. The skill records and verifies without them.
 let ffmpeg = version('ffmpeg', ['-version']);
-let ffmpegNote = 'needed only for --mp4 / --gif. Install it with: node scripts/setup.mjs --with-ffmpeg';
+let ffmpegNote = 'without it there is no MP4 and no sound, only the raw WebM. Install it with: node scripts/setup.mjs --with-ffmpeg';
 if (!ffmpeg && withFfmpeg && !checkOnly) {
   // Use the platform's own package manager, so ffmpeg is updated and removed the usual way.
   const installer = isWindows
@@ -87,7 +87,7 @@ if (!ffmpeg && withFfmpeg && !checkOnly) {
     if (!ffmpeg) ffmpegNote = r.status === 0 ? 'installed just now; open a new terminal so it is on PATH' : `${installer[0]} could not install it`;
   }
 }
-row('ffmpeg (optional)', Boolean(ffmpeg), ffmpeg ? ffmpeg.slice(0, 40) : ffmpegNote, false);
+row('ffmpeg (MP4 and sound)', Boolean(ffmpeg), ffmpeg ? ffmpeg.slice(0, 40) : ffmpegNote, false);
 
 const gh = version('gh');
 const ghMatch = /(\d+)\.(\d+)/.exec(gh || '');

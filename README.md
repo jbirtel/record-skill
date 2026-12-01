@@ -2,7 +2,8 @@
 
 Ein Claude-Skill, der Videos einer Web-App aufnimmt: als Beweis (Bug reproduziert, Ablauf
 funktioniert) oder als Demo (Walkthrough, Feature für den Rollout). Mit Kapitelkarten,
-Action-Callouts, Highlights, animiertem Klick-Puls sowie Zoom und Pan.
+Action-Callouts, Highlights, animiertem Klick-Puls, Zoom und Pan sowie Ton für Klicks, Tippen und
+Fehlermeldungen.
 
 Status: Prototyp. Getestet unter Windows 11 mit Node 26 gegen die mitgelieferte Demo-Seite und einen
 Ablauf einer echten App.
@@ -21,13 +22,14 @@ Ablauf einer echten App.
 | Node.js 20 oder neuer | führt die Scripts aus | ja |
 | pnpm oder npm | installiert die Playwright CLI in den Skill-Ordner | ja |
 | Playwright CLI (`@playwright/cli`) und Chromium | Aufnahme | ja, installiert das Setup-Script |
-| ffmpeg | schneidet das eingefrorene Ende ab; Umwandlung nach MP4 oder GIF (`--mp4`, `--gif`) | nein, auf Wunsch per `--with-ffmpeg` |
+| ffmpeg | erzeugt das MP4 mit Ton und schneidet das eingefrorene Ende ab | für MP4 und Ton ja, installiert das Setup-Script mit `--with-ffmpeg` |
 | GitHub CLI 2.99 oder neuer | Video an einen Pull Request hängen (`--attach`) | nein |
 | Cap CLI | Aufnahme und Teilen über Cap, siehe [references/cap.md](references/cap.md) | nein |
 
-Aufnahme und Prüfung der Videos brauchen kein ffmpeg: Die Prüf-Frames zieht der Skill, indem er
-das Video im Browser abspielt. Ohne ffmpeg bleibt am Ende jedes Videos etwa eine Sekunde Standbild
-stehen, weil die Aufnahme kurz nachläuft; mit ffmpeg wird sie verlustfrei abgeschnitten.
+Das Ergebnis ist ein MP4 (H.264, Ton in AAC). Der Browser nimmt stumm als WebM auf; ffmpeg macht
+daraus das MP4, mischt die Tonspur dazu und schneidet das Standbild am Ende ab. Das WebM wird danach
+gelöscht. Ohne ffmpeg läuft die Aufnahme trotzdem, übrig bleibt dann aber nur das rohe WebM: ohne
+Ton und mit etwa einer Sekunde Standbild am Ende.
 
 ## Einbau
 
@@ -42,7 +44,7 @@ stehen, weil die Aufnahme kurz nachläuft; mit ffmpeg wird sie verlustfrei abges
 
    ```bash
    cd ~/.claude/skills/record
-   node scripts/setup.mjs
+   node scripts/setup.mjs --with-ffmpeg
    ```
 
    Das Script prüft Node, installiert die Playwright CLI in den Skill-Ordner (nicht ins Projekt),
@@ -50,8 +52,8 @@ stehen, weil die Aufnahme kurz nachläuft; mit ffmpeg wird sie verlustfrei abges
 
    | Aufruf | Wirkung |
    | --- | --- |
-   | `node scripts/setup.mjs` | installiert die Pflichtteile |
-   | `node scripts/setup.mjs --with-ffmpeg` | installiert zusätzlich ffmpeg: per winget unter Windows, per Homebrew unter macOS. Unter Linux nennt es nur den Befehl, weil dort Root-Rechte nötig sind |
+   | `node scripts/setup.mjs --with-ffmpeg` | installiert die Pflichtteile und ffmpeg: per winget unter Windows, per Homebrew unter macOS. Unter Linux nennt es nur den Befehl, weil dort Root-Rechte nötig sind |
+   | `node scripts/setup.mjs` | installiert nur die Pflichtteile, ohne ffmpeg |
    | `node scripts/setup.mjs --check` | prüft nur und ändert nichts |
 
    Nach einer frischen ffmpeg-Installation ein neues Terminal öffnen, damit es im PATH liegt.
@@ -61,7 +63,7 @@ stehen, weil die Aufnahme kurz nachläuft; mit ffmpeg wird sie verlustfrei abges
    node scripts/record.mjs --demo --mode feature
    ```
 
-   Danach liegt unter `recordings/` ein WebM samt Report und Frames.
+   Danach liegt unter `recordings/` ein MP4 samt Report und Frames.
 4. Claude Code neu starten. `/record` steht dann zur Verfügung.
 
 ## Benutzung
@@ -79,7 +81,7 @@ ein Szenario, nimmt auf, prüft die Frames und meldet, wo das Video liegt.
 Das Aufnahme-Script lässt sich auch direkt aufrufen:
 
 ```bash
-node scripts/record.mjs --mode e2e --scenario recordings/scenarios/export.js --url http://localhost:5173 --out recordings/export.webm
+node scripts/record.mjs --mode e2e --scenario recordings/scenarios/export.js --url http://localhost:5173 --out recordings/export.mp4
 ```
 
 Ein Szenario ist eine einzelne Funktion. Vorlagen für alle vier Modi liegen in
@@ -100,11 +102,13 @@ Ergebnis je Aufnahme:
 
 | Datei | Inhalt |
 | --- | --- |
-| `<name>.webm` | das Video |
+| `<name>.mp4` | das Video mit Ton |
 | `<name>.report.json` | Prüfungen, Konsolenfehler, Zeitmarken, Abbruchgrund |
 | `<name>.frames/` | Standbilder an jedem Kapitel, jeder Prüfung und jeder Kamerafahrt |
 
-Aufgenommen wird in 1920x1080 mit 60 Bildern pro Sekunde. Exit-Codes: 0 aufgenommen, 2 aufgenommen mit fehlgeschlagenen Prüfungen, 1 Abbruch oder
+Aufgenommen wird in 1920x1080 mit 60 Bildern pro Sekunde. Jedes Video beginnt mit einer Sekunde
+Vorlauf auf der unberührten Seite. Zu hören sind Klicks, Tastenanschläge und ein leises Plopp bei
+jeder Fehlermeldung; `--no-sound` schaltet das ab, `--keep-webm` behält die Rohaufnahme. Exit-Codes: 0 aufgenommen, 2 aufgenommen mit fehlgeschlagenen Prüfungen, 1 Abbruch oder
 Werkzeugfehler. Alle Optionen zeigt `node scripts/record.mjs --help`.
 
 ## Aufbau
@@ -118,7 +122,7 @@ record/
 │   ├── setup.mjs          installiert und prüft die Voraussetzungen
 │   ├── record.mjs         nimmt ein Szenario auf
 │   ├── kit.js             Kamera und Annotationen (zoomTo, highlight, check ...)
-│   └── lib/               CLI-Aufruf, lokaler Server, Frame-Extraktion
+│   └── lib/               CLI-Aufruf, lokaler Server, Frame-Extraktion, Tonspur
 ├── assets/
 │   ├── templates/         Szenario-Vorlagen je Modus
 │   └── demo/              Demo-Seite für den Funktionstest
@@ -127,7 +131,8 @@ record/
 
 ## Grenzen des Prototyps
 
-- Nur Web-Apps in Chromium. Kein Ton.
+- Nur Web-Apps in Chromium. Der Ton der Seite selbst wird nicht aufgenommen; die Geräusche sind
+  synthetisch und werden nachträglich an die Klicks, Tastenanschläge und Fehlermeldungen gesetzt.
 - Zoom skaliert die Seite per CSS. Der animierte Cursor bleibt dabei an der Stelle des letzten
   Klicks stehen, und Elemente mit `position: fixed` wandern mit.
 - Der Cap-Weg ist nur nach Cap-Dokumentation beschrieben und nicht durchgespielt.

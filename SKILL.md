@@ -95,8 +95,11 @@ Things that make the difference between a clip and a proof:
 - **Zoom out before navigating or scrolling**, so the camera and the page do not fight.
 - **Keep it short.** 15 to 40 seconds is plenty for one point. Cut steps that prove nothing.
 - **Do not pad.** `chapter`, `check`, `highlight` and `note` already hold for as long as they are
-  shown, so no `kit.hold` is needed after them. The frozen tail after the last step is cut off
-  automatically when ffmpeg is installed.
+  shown, so no `kit.hold` is needed after them. Every video opens on one second of the untouched
+  page by itself, and the frozen tail after the last step is cut off automatically.
+- **Sound comes by itself.** Every click and key press is audible, and a soft plop marks each error
+  message (a failed check, a `note` with tone `bad`, the console-error panel, an abort). Nothing
+  to do in the scenario; `--no-sound` turns it off.
 - **Write captions in the language the user writes in**, and pass `--lang en` if that is English
   (it controls the built-in texts such as the summary card).
 - In `bug` mode a failing check is the goal, not a problem. Do not "fix" the scenario until it passes.
@@ -104,13 +107,13 @@ Things that make the difference between a clip and a proof:
 ### 4. Record
 
 ```bash
-node <skill-dir>/scripts/record.mjs --mode <mode> --scenario <file> --url <app-url> --out recordings/<name>.webm
+node <skill-dir>/scripts/record.mjs --mode <mode> --scenario <file> --url <app-url> --out recordings/<name>.mp4
 ```
 
 Recordings are 1920x1080 by default (`--size` overrides that when a flow needs another shape).
 Useful options: `--state <file>` for a saved login, `--config <file>` for a
 playwright-cli config (set `bypassCSP` there if a strict Content Security Policy hides the
-overlays), `--headed` to watch, `--mp4` / `--gif` to convert when ffmpeg is installed. Run with
+overlays), `--headed` to watch, `--gif` for an extra GIF, `--no-sound` for a silent video. Run with
 `--help` for the full list.
 
 The script prints a JSON summary. Exit code 0 means recorded, 2 means recorded but at least one
@@ -144,7 +147,7 @@ fixed everywhere".
 Sharing is the user's call. Offer, and do it only after a yes:
 
 - Pull request or issue: `gh pr comment <n> --body "..." --attach <video>` needs GitHub CLI 2.99
-  or newer; `setup.mjs --check` tells you whether it is there. GitHub takes WebM as is; the limit
+  or newer; `setup.mjs --check` tells you whether it is there. GitHub takes MP4 as is; the limit
   is 10 MB on free plans, and the script warns above that.
 - Cap share link, Studio export or a recording of a real person: read `references/cap.md`.
 
@@ -157,4 +160,5 @@ Sharing is the user's call. Offer, and do it only after a yes:
 - A target inside a modal `<dialog>` or an open popover zooms that dialog or popover only; the page
   behind it stays as it is. Content inside an iframe zooms with the page, and is addressed with
   `page.locator('iframe').contentFrame()`.
-- Audio is not recorded.
+- The page's own audio is not recorded; the sound in the video is added from the noted clicks,
+  key presses and error messages.
