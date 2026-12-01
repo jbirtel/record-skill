@@ -100,6 +100,14 @@ Things that make the difference between a clip and a proof:
 - **Sound comes by itself.** Every click and key press is audible, and a soft plop marks each error
   message (a failed check, a `note` with tone `bad`, the console-error panel, an abort). Nothing
   to do in the scenario; `--no-sound` turns it off.
+- **A single component on an empty page gets `--crop`.** A Storybook story, or any page where the
+  thing to show is small and the rest is blank, would otherwise be a small component lost in a
+  1920x1080 frame. With `--crop` the video is cut down to everything that was ever shown (the
+  component, a tooltip or dropdown that opens, the captions) plus a margin, and captions sit
+  centred under the component. For a story, record its own page (`iframe.html?id=<story-id>&viewMode=story`),
+  not the Storybook shell with sidebar and toolbar. Leave out `zoomTo` and `panTo` in such a
+  scenario: a zoom fills the frame and leaves nothing to cut. It needs a plain, single-colour
+  background; the JSON summary's `crop` field shows the cut-out, or a warning says why none was made.
 - **Write captions in the language the user writes in**, and pass `--lang en` if that is English
   (it controls the built-in texts such as the summary card).
 - In `bug` mode a failing check is the goal, not a problem. Do not "fix" the scenario until it passes.
@@ -113,7 +121,7 @@ node <skill-dir>/scripts/record.mjs --mode <mode> --scenario <file> --url <app-u
 Recordings are 1920x1080 by default (`--size` overrides that when a flow needs another shape).
 Useful options: `--state <file>` for a saved login, `--config <file>` for a
 playwright-cli config (set `bypassCSP` there if a strict Content Security Policy hides the
-overlays), `--headed` to watch, `--gif` for an extra GIF, `--no-sound` for a silent video. Run with
+overlays), `--headed` to watch, `--crop` for a single component (see above), `--gif` for an extra GIF, `--no-sound` for a silent video. Run with
 `--help` for the full list.
 
 The script prints a JSON summary. Exit code 0 means recorded, 2 means recorded but at least one

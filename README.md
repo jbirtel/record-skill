@@ -108,7 +108,17 @@ Ergebnis je Aufnahme:
 
 Aufgenommen wird in 1920x1080 mit 60 Bildern pro Sekunde. Jedes Video beginnt mit einer Sekunde
 Vorlauf auf der unberührten Seite. Zu hören sind Klicks, Tastenanschläge und ein leises Plopp bei
-jeder Fehlermeldung; `--no-sound` schaltet das ab, `--keep-webm` behält die Rohaufnahme. Exit-Codes: 0 aufgenommen, 2 aufgenommen mit fehlgeschlagenen Prüfungen, 1 Abbruch oder
+jeder Fehlermeldung; `--no-sound` schaltet das ab, `--keep-webm` behält die Rohaufnahme.
+
+Für eine einzelne Komponente auf leerer Seite, etwa eine Storybook-Story, schneidet `--crop` das
+Video auf das zu, was tatsächlich zu sehen war: Komponente, aufklappende Tooltips oder Menüs und die
+Untertitel, mit etwas Rand darum. Ausprobieren lässt sich das mit der zweiten Demo-Seite:
+
+```bash
+node scripts/record.mjs --demo --url component.html --mode e2e --crop --scenario assets/templates/component.js
+```
+
+Exit-Codes: 0 aufgenommen, 2 aufgenommen mit fehlgeschlagenen Prüfungen, 1 Abbruch oder
 Werkzeugfehler. Alle Optionen zeigt `node scripts/record.mjs --help`.
 
 ## Aufbau
@@ -122,10 +132,10 @@ record/
 │   ├── setup.mjs          installiert und prüft die Voraussetzungen
 │   ├── record.mjs         nimmt ein Szenario auf
 │   ├── kit.js             Kamera und Annotationen (zoomTo, highlight, check ...)
-│   └── lib/               CLI-Aufruf, lokaler Server, Frame-Extraktion, Tonspur
+│   └── lib/               CLI-Aufruf, lokaler Server, Frame-Extraktion, Tonspur, Zuschnitt
 ├── assets/
-│   ├── templates/         Szenario-Vorlagen je Modus
-│   └── demo/              Demo-Seite für den Funktionstest
+│   ├── templates/         Szenario-Vorlagen je Modus und für eine einzelne Komponente
+│   └── demo/              Demo-Seiten für den Funktionstest
 └── references/cap.md      Aufnahme über Cap (experimentell)
 ```
 
@@ -135,6 +145,8 @@ record/
   synthetisch und werden nachträglich an die Klicks, Tastenanschläge und Fehlermeldungen gesetzt.
 - Zoom skaliert die Seite per CSS. Der animierte Cursor bleibt dabei an der Stelle des letzten
   Klicks stehen, und Elemente mit `position: fixed` wandern mit.
+- `--crop` braucht einen einfarbigen Seitenhintergrund und ist bisher nur an der Demo-Komponente
+  getestet, nicht an einem echten Storybook.
 - Der Cap-Weg ist nur nach Cap-Dokumentation beschrieben und nicht durchgespielt.
 - An einer echten App bisher mit einem Ablauf getestet (SvelteKit-App mit Login über `--state`, iframe und
   modalem Dialog). Strikte CSP ist ungetestet.
