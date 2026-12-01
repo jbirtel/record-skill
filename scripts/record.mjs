@@ -30,7 +30,7 @@ Modes
 Options
   --scenario <file>   JavaScript file holding one function: async (page, kit) => { ... }
   --url <url>         page to open before recording starts
-  --out <file>        output video, default recordings/<mode>-<scenario>-<timestamp>.webm
+  --out <file>        output video, default recordings/<mode>-<scenario>-<timestamp>.mp4
   --size <WxH>        window and frame size, default 1920x1080
   --fps <n>           frame rate, default depends on the mode
   --lang <de|en>      language of built-in captions, default de
@@ -39,9 +39,13 @@ Options
   --headed            show the browser window while recording
   --no-capture        run the scenario without Playwright's video, for an external recorder such as Cap
   --frames <n>        still frames to extract for review, default 6, 0 to skip
-  --no-trim           keep the frozen tail after the scenario (it is cut by default when ffmpeg is on PATH)
-  --no-sound          leave the MP4 silent (by default clicks, key presses and error messages are audible)
-  --mp4, --gif        also convert the video (needs ffmpeg on PATH)
+  --no-trim           keep the frozen tail after the scenario (it is cut by default)
+  --no-sound          leave the video silent (by default clicks, key presses and error messages are audible)
+  --keep-webm         keep the raw WebM capture next to the MP4
+  --gif               also write a GIF
+
+The result is one MP4 (H.264 with AAC sound), which needs ffmpeg on PATH. Without ffmpeg the raw,
+silent WebM capture is kept instead.
   --demo              serve the bundled demo page; without --scenario it runs the mode's template
 `;
 
@@ -51,7 +55,7 @@ const { values: arg } = parseArgs({
     size: { type: 'string', default: '1920x1080' }, fps: { type: 'string' }, lang: { type: 'string', default: 'de' },
     state: { type: 'string' }, config: { type: 'string' }, headed: { type: 'boolean', default: false },
     'no-capture': { type: 'boolean', default: false }, frames: { type: 'string', default: '6' },
-    mp4: { type: 'boolean', default: false }, gif: { type: 'boolean', default: false },
+    mp4: { type: 'boolean', default: false }, 'keep-webm': { type: 'boolean', default: false }, gif: { type: 'boolean', default: false },
     sound: { type: 'boolean', default: true }, 'no-sound': { type: 'boolean', default: false },
     trim: { type: 'boolean', default: true }, 'no-trim': { type: 'boolean', default: false },
     demo: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false },
@@ -78,9 +82,15 @@ const frameCount = Number(arg.frames);
 
 const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
 const scenarioName = path.basename(arg.scenario).replace(/\.[^.]+$/, '');
-const out = path.resolve(arg.out || path.join('recordings', `${arg.mode}-${scenarioName}-${stamp}.webm`));
+const asked = path.resolve(arg.out || path.join('recordings', `${arg.mode}-${scenarioName}-${stamp}.mp4`));
+// The browser captures WebM. That file is only the raw material: the result is an MP4 of the same
+// name, and the WebM is removed once the MP4 exists. Asking for a .webm name keeps the WebM too.
+const base = asked.replace(/.(mp4|webm)$/i, '');
+const out = `${base}.webm`;
+const mp4 = `${base}.mp4`;
+const keepWebm = arg['keep-webm'] || /.webm$/i.test(asked);
 fs.mkdirSync(path.dirname(out), { recursive: true });
-if (capture) fs.rmSync(out, { force: true });
+if (capture) { fs.rmSync(out, { force: true }); fs.rmSync(mp4, { force: true }); }
 
 // playwright-cli writes snapshots and logs into its working directory; keep those out of the project.
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'record-skill-'));
@@ -160,9 +170,7 @@ try {
         }
       }
     }
-    result.sizeMB = Math.round(fs.statSync(out).size / 1024 / 1024 * 100) / 100;
-    if (result.sizeMB > 10) warnings.push('Video is over 10 MB, the GitHub attachment limit on free plans. Shorten the scenario, use --mp4 (much smaller), or lower --size / --fps.');
-
+    // Still frames come from the WebM: the browser used for that cannot play H.264.
     if (frameCount > 0) {
       try {
         const frames = await extractFrames({ video: out, marks: report.marks, count: frameCount, size, workDir });
@@ -172,28 +180,35 @@ try {
       }
     }
 
-    if (arg.mp4 || arg.gif) {
-      if (!hasFfmpeg) warnings.push('ffmpeg was not found on PATH, so --mp4 / --gif were skipped.');
-      const base = out.replace(/\.[^.]+$/, '');
-      if (hasFfmpeg && arg.mp4) {
-        // The capture is silent; the soundtrack is built from the moments the kit noted.
-        const audio = [];
-        if (arg.sound && report.sounds?.length) {
-          const wav = path.join(workDir, 'soundtrack.wav');
-          result.sounds = writeSoundtrack(wav, report.sounds, report.durationMs / 1000 + 0.2);
-          audio.push('-i', wav, '-map', '0:v:0', '-map', '1:a:0', '-c:a', 'aac', '-b:a', '128k');
-        } else {
-          audio.push('-an');
-        }
-        const r = spawnSync('ffmpeg', ['-y', '-i', out, ...audio, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', `${base}.mp4`], { encoding: 'utf8' });
-        if (r.status === 0) result.mp4 = `${base}.mp4`; else warnings.push('ffmpeg could not create the MP4.');
-      }
-      if (hasFfmpeg && arg.gif) {
-        const filter = 'fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse';
-        const r = spawnSync('ffmpeg', ['-y', '-i', out, '-vf', filter, `${base}.gif`], { encoding: 'utf8' });
-        if (r.status === 0) result.gif = `${base}.gif`; else warnings.push('ffmpeg could not create the GIF.');
-      }
+    if (hasFfmpeg && arg.gif) {
+      const filter = 'fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse';
+      const r = spawnSync('ffmpeg', ['-y', '-i', out, '-vf', filter, `${base}.gif`], { encoding: 'utf8' });
+      if (r.status === 0) result.gif = `${base}.gif`; else warnings.push('ffmpeg could not create the GIF.');
     }
+
+    if (hasFfmpeg) {
+      // The capture is silent; the soundtrack is built from the moments the kit noted.
+      const audio = [];
+      if (arg.sound && report.sounds?.length) {
+        const wav = path.join(workDir, 'soundtrack.wav');
+        result.sounds = writeSoundtrack(wav, report.sounds, report.durationMs / 1000 + 0.2);
+        audio.push('-i', wav, '-map', '0:v:0', '-map', '1:a:0', '-c:a', 'aac', '-b:a', '128k');
+      } else {
+        audio.push('-an');
+      }
+      const r = spawnSync('ffmpeg', ['-y', '-i', out, ...audio, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4], { encoding: 'utf8' });
+      if (r.status === 0 && fs.existsSync(mp4) && fs.statSync(mp4).size > 0) {
+        result.video = mp4;
+        if (keepWebm) result.webm = out; else fs.rmSync(out, { force: true });
+      } else {
+        fs.rmSync(mp4, { force: true });
+        warnings.push('ffmpeg could not create the MP4, so the raw WebM capture (no sound) was kept.');
+      }
+    } else {
+      warnings.push('ffmpeg was not found on PATH, so the raw WebM capture was kept: no MP4, no sound, and about a second of frozen picture at the end. Install it with: node scripts/setup.mjs --with-ffmpeg');
+    }
+    result.sizeMB = Math.round(fs.statSync(result.video).size / 1024 / 1024 * 100) / 100;
+    if (result.sizeMB > 10) warnings.push('Video is over 10 MB, the GitHub attachment limit on free plans. Shorten the scenario or lower --size / --fps.');
   }
 
   const reportFile = out.replace(/\.[^.]+$/, '') + '.report.json';
