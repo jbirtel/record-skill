@@ -281,6 +281,7 @@
     },
   };
 
+  const LEAD_MS = 1000;
   const start = async () => {
     await page.setViewportSize(opts.size);
     // Load before capture starts, so the video opens on the app and not on a blank page.
@@ -293,6 +294,8 @@
     t0 = Date.now();
     await page.screencast.showOverlay(PULSE_KEYFRAMES);
     await page.screencast.showActions(preset.actions);
+    // Open on a second of the untouched page, so a viewer sees where the story starts.
+    await page.waitForTimeout(LEAD_MS);
   };
 
   const finish = async () => {
