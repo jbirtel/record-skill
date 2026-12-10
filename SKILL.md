@@ -70,6 +70,7 @@ The kit:
 | Call | Effect |
 | --- | --- |
 | `kit.chapter(title, description?, ms?)` | Full-screen card over the blurred page. Between sections. |
+| `kit.intro({ scenario, shows })` | Opening card with two labelled sentences: the scenario, and what the video shows. |
 | `kit.step(label, ms?)` | Caption at the bottom left naming what happens next. It stays up while the following actions run. |
 | `kit.check(label, fn)` | Runs `fn`, shows a green or red badge, records the result. Passes unless `fn` throws or returns `false`. Returns `true`/`false` and never stops the recording. |
 | `kit.zoomTo(locator, { scale, ms, hold })` | Camera zooms onto the element. Scale defaults to 2 and is capped so the element fits. |
@@ -100,11 +101,13 @@ Things that make the difference between a clip and a proof:
   below the fold, and `kit.scrollTo` when the point is to show something the viewer has to scroll
   for. `highlight`, `zoomTo` and `type` glide there by themselves. A check on something that is
   out of view proves nothing to the viewer: scroll to it first, then check and highlight it.
-- **Say what is mocked.** When the recording runs against mocked data (a Storybook story, MSW,
-  fixtures, a seeded test tenant), open with a short chapter that says so and sets the scene in one
-  sentence: what the viewer is looking at, what state it starts in, and that there is no backend.
-  Otherwise the first seconds are a screen nobody can place. Keep it to one line each for title and
-  description; a second chapter can then state the point of the video.
+- **Open with `kit.intro`.** Before anything moves, the viewer needs two things: where they are,
+  and what to watch for. `scenario` sets the scene in one sentence: which screen, in what state.
+  When the data is mocked (a Storybook story, MSW, fixtures, a seeded test tenant) say so here,
+  including that there is no backend. `shows` states the point of the video in one sentence, as a
+  claim the viewer can then verify: "Before the fix the checkbox sits at the end of the summary,
+  not in the footer", not "checkbox position". Without it the first seconds are a screen nobody
+  can place and a proof of nobody knows what.
 - **Keep it short.** 15 to 40 seconds is plenty for one point. Cut steps that prove nothing.
 - **Do not pad.** `chapter`, `check`, `highlight` and `note` already hold for as long as they are
   shown, so no `kit.hold` is needed after them. Every video opens on one second of the untouched
