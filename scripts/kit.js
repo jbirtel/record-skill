@@ -115,8 +115,76 @@
   // front-loaded moves read as a jump once the video is played back.
   const CAMERA_MS = 1000;
   const CAMERA_EASE = 'cubic-bezier(.65,0,.35,1)';
+  // Scrolling. Playwright brings an element into view by jumping there, which in a video is a cut
+  // without warning: the viewer loses where they are. Here the page glides instead, eased like a
+  // camera move, in every scrollable box around the element (a dialog's body, a list, the page).
+  // With `force` the element is centred; without it nothing moves if the element is fully in view.
+  // Returns the distance scrolled in pixels, 0 if nothing had to move.
+  const scroll = async (locator, { ms = null, force = false } = {}) => {
+    await locator.waitFor({ state: 'attached', timeout: 5000 });
+    const moved = await locator.evaluate((el, o) => new Promise(resolve => {
+      // While the camera is zoomed in, positions are scaled; the scenario should zoom out first.
+      if (window.__recordCamHost) return resolve(0);
+      const page = document.scrollingElement || document.documentElement;
+      const boxes = [];
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (p === page || p === document.body && page === document.documentElement && getComputedStyle(p).overflowY === 'visible') continue;
+        const s = getComputedStyle(p);
+        const canY = /auto|scroll|overlay/.test(s.overflowY) && p.scrollHeight > p.clientHeight + 1;
+        const canX = /auto|scroll|overlay/.test(s.overflowX) && p.scrollWidth > p.clientWidth + 1;
+        if (canY || canX) boxes.push(p);
+      }
+      boxes.push(page);
+      // Walk outwards from the element, working out how far each box has to scroll, and move the
+      // element's expected position along, so that the outer boxes account for the inner ones.
+      const r = el.getBoundingClientRect();
+      let top = r.top, left = r.left;
+      const plan = [];
+      const along = (start, size, viewStart, viewSize, at, max) => {
+        const edge = Math.min(24, viewSize * 0.08);
+        const fits = start >= viewStart + edge && start + size <= viewStart + viewSize - edge;
+        if (fits && !o.force) return 0;
+        // Centre it; something longer than the view starts at the top instead.
+        const want = size > viewSize - 2 * edge ? start - viewStart - edge : start + size / 2 - (viewStart + viewSize / 2);
+        return Math.max(-at, Math.min(max - at, want));
+      };
+      for (const box of boxes) {
+        const b = box === page ? null : box.getBoundingClientRect();
+        const view = b ? { top: b.top + box.clientTop, left: b.left + box.clientLeft, h: box.clientHeight, w: box.clientWidth }
+          : { top: 0, left: 0, h: innerHeight, w: innerWidth };
+        const dy = Math.round(along(top, r.height, view.top, view.h, box.scrollTop, box.scrollHeight - box.clientHeight));
+        const dx = Math.round(along(left, r.width, view.left, view.w, box.scrollLeft, box.scrollWidth - box.clientWidth));
+        top -= dy; left -= dx;
+        if (dy || dx) plan.push({ box, dy, dx, y: box.scrollTop, x: box.scrollLeft, behaviour: box.style.scrollBehavior });
+      }
+      const distance = Math.max(0, ...plan.map(p => Math.max(Math.abs(p.dy), Math.abs(p.dx))));
+      if (!distance) return resolve(0);
+      // A short hop is quick, a long way takes longer, but never so long that it drags.
+      const ms = o.ms || Math.max(500, Math.min(1500, 350 + 0.6 * distance));
+      // The page's own smooth scrolling would lag behind every step of this one.
+      for (const p of plan) p.box.style.scrollBehavior = 'auto';
+      const started = performance.now();
+      const step = () => {
+        const t = Math.min(1, (performance.now() - started) / ms);
+        const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        for (const p of plan) { p.box.scrollTop = p.y + p.dy * e; p.box.scrollLeft = p.x + p.dx * e; }
+        if (t < 1) return requestAnimationFrame(step);
+        for (const p of plan) p.box.style.scrollBehavior = p.behaviour;
+        resolve(distance);
+      };
+      requestAnimationFrame(step);
+    }), { ms, force });
+    if (moved) {
+      mark('scroll');
+      // A breath for the eye to arrive before the next thing happens.
+      await page.waitForTimeout(300 * pace);
+    }
+    return moved;
+  };
+
   const camera = async (locator, { scale = 2, ms = CAMERA_MS, hold = 1200, keepScale = false } = {}) => {
     await locator.waitFor({ state: 'visible', timeout: 5000 });
+    await scroll(locator);
     const applied = await locator.evaluate((el, o) => {
       const root = document.documentElement;
       const host = el.closest('dialog:modal, :popover-open') || root;
@@ -223,8 +291,30 @@
 
     /** Type like a person, at the mode's speed. */
     async type(locator, value, { delay = preset.typeDelay } = {}) {
+      await scroll(locator);
       await locator.click();
       await locator.pressSequentially(value, { delay });
+    },
+
+    /**
+     * Glide to an element and centre it, in whatever scrolls: the page, a dialog's body, a list.
+     * Use it to show something that is below the fold. `hold` is the pause after arriving.
+     */
+    async scrollTo(locator, { ms = null, hold = 600 } = {}) {
+      await scroll(locator, { ms, force: true });
+      if (hold) await page.waitForTimeout(hold * pace);
+    },
+
+    /** Click, gliding there first if the element is out of view. A plain locator.click() jumps. */
+    async click(locator, options) {
+      await scroll(locator);
+      await locator.click(options);
+    },
+
+    /** Hover, gliding there first if the element is out of view. */
+    async hover(locator, options) {
+      await scroll(locator);
+      await locator.hover(options);
     },
 
     /** Zoom the camera onto an element. The scale is capped so the element always fits. */
@@ -268,6 +358,8 @@
      */
     async highlight(locator, label = '', { ms = label ? readMs(label) : 1500, color = '#2563eb', sticky = false } = {}) {
       await locator.waitFor({ state: 'visible', timeout: 5000 });
+      // An outline around something out of view would be drawn off-screen; go there first.
+      await scroll(locator);
       const b = await locator.boundingBox();
       const vp = page.viewportSize();
       const below = b.y + b.height + 52 * ui < vp.height;
