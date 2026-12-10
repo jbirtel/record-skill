@@ -2,7 +2,7 @@
 
 Ein Claude-Skill, der Videos einer Web-App aufnimmt: als Beweis (Bug reproduziert, Ablauf
 funktioniert) oder als Demo (Walkthrough, Feature für den Rollout). Mit Kapitelkarten,
-Action-Callouts, Highlights, animiertem Klick-Puls, Zoom und Pan sowie Ton für Klicks, Tippen und
+Action-Callouts, Highlights, animiertem Klick-Puls, Zoom, Pan und weichem Scrollen sowie Ton für Klicks, Tippen und
 Fehlermeldungen.
 
 Status: Prototyp. Getestet unter Windows 11 mit Node 26 gegen die mitgelieferte Demo-Seite und einen

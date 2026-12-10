@@ -77,6 +77,8 @@ The kit:
 | `kit.zoomOut({ ms })` | Back to the normal view. |
 | `kit.highlight(locator, label?, { ms, color, sticky })` | Outline with optional label. |
 | `kit.note(text, { tone, position, ms, sticky })` | Pinned note; tone is `info`, `good` or `bad`. |
+| `kit.scrollTo(locator, { ms, hold })` | Glides to the element and centres it, in whatever scrolls: the page, a dialog's body, a list. |
+| `kit.click(locator)`, `kit.hover(locator)` | Like the Playwright calls, but glide to the element first if it is out of view. |
 | `kit.type(locator, text)` | Types like a person at the mode's speed. |
 | `kit.hold(ms)` | Pause so the viewer can take in the state. |
 
@@ -93,6 +95,16 @@ Things that make the difference between a clip and a proof:
 - **Zoom, then highlight.** A highlight is placed where the element is at that moment and does not
   follow a later camera move.
 - **Zoom out before navigating or scrolling**, so the camera and the page do not fight.
+- **Never let the view jump.** A plain `locator.click()` on something out of view makes Playwright
+  jump there, which in a video is a cut without warning. Use `kit.click` for anything that may be
+  below the fold, and `kit.scrollTo` when the point is to show something the viewer has to scroll
+  for. `highlight`, `zoomTo` and `type` glide there by themselves. A check on something that is
+  out of view proves nothing to the viewer: scroll to it first, then check and highlight it.
+- **Say what is mocked.** When the recording runs against mocked data (a Storybook story, MSW,
+  fixtures, a seeded test tenant), open with a short chapter that says so and sets the scene in one
+  sentence: what the viewer is looking at, what state it starts in, and that there is no backend.
+  Otherwise the first seconds are a screen nobody can place. Keep it to one line each for title and
+  description; a second chapter can then state the point of the video.
 - **Keep it short.** 15 to 40 seconds is plenty for one point. Cut steps that prove nothing.
 - **Do not pad.** `chapter`, `check`, `highlight` and `note` already hold for as long as they are
   shown, so no `kit.hold` is needed after them. Every video opens on one second of the untouched
