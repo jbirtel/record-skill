@@ -4,7 +4,10 @@
 // Runs against the bundled component page (--demo --url component.html); copy it and swap in your
 // story's locators and captions.
 export default async (page, kit) => {
-  await kit.chapter('E-Mail-Feld', 'Prüfung und Hinweis');
+  await kit.intro({
+    scenario: 'Einzelne Komponente mit Beispieldaten: E-Mail-Feld mit Speichern-Button, ohne Backend',
+    shows: 'Der Button erklärt sich per Tooltip, und eine ungültige Adresse wird am Feld gemeldet',
+  });
   await kit.step('Der Button erklärt sich per Tooltip');
   await page.getByRole('button', { name: 'Speichern' }).hover();
   await kit.hold(1500);

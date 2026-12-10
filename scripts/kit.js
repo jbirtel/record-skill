@@ -51,8 +51,8 @@
   };
 
   const TEXT = {
-    de: { aborted: 'Abbruch', passed: (a, b) => `${a} von ${b} Prüfungen bestanden`, summary: 'Ergebnis', errors: 'Fehler in der Konsole' },
-    en: { aborted: 'Aborted', passed: (a, b) => `${a} of ${b} checks passed`, summary: 'Result', errors: 'Console errors' },
+    de: { aborted: 'Abbruch', passed: (a, b) => `${a} von ${b} Prüfungen bestanden`, summary: 'Ergebnis', errors: 'Fehler in der Konsole', scenario: 'Szenario', shows: 'Das Video zeigt' },
+    en: { aborted: 'Aborted', passed: (a, b) => `${a} of ${b} checks passed`, summary: 'Result', errors: 'Console errors', scenario: 'Scenario', shows: 'This video shows' },
   };
 
   const preset = PRESETS[opts.mode];
@@ -266,6 +266,24 @@
   const kit = {
     report,
     mode: opts.mode,
+
+    /**
+     * Opening card that orients the viewer before anything moves. Two short sentences:
+     *   scenario: where we are and in what state (and that the data is mocked, if it is)
+     *   shows:    what this video is meant to show or prove
+     * Either may be left out. The page stays visible, dimmed, behind the card.
+     */
+    async intro({ scenario = '', shows = '' } = {}, ms = readMs(`${scenario} ${shows}`, 4000)) {
+      mark('intro');
+      const row = (label, value) => (value ? `<div style="margin-top:${z(16)}"><div style="font-size:${z(13)};letter-spacing:.06em;` +
+        `text-transform:uppercase;opacity:.65">${esc(label)}</div><div style="margin-top:${z(4)};font-size:${z(20)};line-height:1.4">${esc(value)}</div></div>` : '');
+      // With --crop there is no backdrop: it would fill the frame and leave nothing to cut away.
+      const backdrop = opts.crop ? '' : '<div style="position:absolute;inset:0;background:rgba(17,24,39,.45)"></div>';
+      await page.screencast.showOverlay(backdrop +
+        `<div style="position:absolute;left:${px(area.x + area.w / 2)};top:${px(area.y + area.h / 2)};transform:translate(-50%,-50%);` +
+        `box-sizing:border-box;width:max-content;max-width:${px(Math.min(area.w * 0.9, 760 * ui))};padding:${z(12)} ${z(34)} ${z(28)};background:#111827;` +
+        `color:#fff;border-radius:${z(14)};${FONT};box-shadow:0 10px 40px rgba(0,0,0,.35)">${row(text.scenario, scenario)}${row(text.shows, shows)}</div>`, { duration: ms });
+    },
 
     /** Full-screen chapter card over a blurred page. Use between sections of the story. */
     async chapter(title, description = '', ms = readMs(`${title} ${description}`)) {

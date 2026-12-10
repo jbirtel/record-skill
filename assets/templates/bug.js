@@ -2,6 +2,10 @@
 // The check is expected to FAIL here: a red badge in the video is the proof.
 // Runs against the bundled demo page; copy it and swap in your app's locators and captions.
 export default async (page, kit) => {
+  await kit.intro({
+    scenario: 'Demo-Shop mit drei Bestellungen, Summe 100,00 €',
+    shows: 'Der Rabatt von 10 % wird aufgeschlagen statt abgezogen',
+  });
   await kit.step('1. Bestellübersicht mit Summe 100,00 €');
   await kit.highlight(page.locator('#total'), 'Ausgangswert');
 
