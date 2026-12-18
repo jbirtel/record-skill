@@ -12,6 +12,7 @@ import { extractFrames } from './lib/frames.mjs';
 import { session } from './lib/pwcli.mjs';
 import { serve } from './lib/serve.mjs';
 import { writeSoundtrack } from './lib/sound.mjs';
+import { tagsFromCommits } from './lib/tags.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.dirname(HERE);
@@ -43,6 +44,9 @@ Options
   --headed            show the browser window while recording
   --no-capture        run the scenario without Playwright's video, for an external recorder such as Cap
   --frames <n>        still frames to extract for review, default 6, 0 to skip
+  --tags <a,b|auto>   topics shown as tags on the intro; "auto" reads them from the branch's commits
+                      (feat(file-upload): ... gives file-upload)
+  --teaser <image>    picture shown on the full-screen intro, e.g. a still frame of an earlier run
   --crop              cut the video down to what is shown, for a single component on an empty page
                       (a Storybook story); captions move next to the content. Needs ffmpeg
   --no-trim           keep the frozen tail after the scenario (it is cut by default)
@@ -65,7 +69,7 @@ const { values: arg } = parseArgs({
     mp4: { type: 'boolean', default: false }, 'keep-webm': { type: 'boolean', default: false }, gif: { type: 'boolean', default: false },
     sound: { type: 'boolean', default: true }, 'no-sound': { type: 'boolean', default: false },
     trim: { type: 'boolean', default: true }, 'no-trim': { type: 'boolean', default: false },
-    crop: { type: 'boolean', default: false }, demo: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false },
+    tags: { type: 'string' }, teaser: { type: 'string' }, crop: { type: 'boolean', default: false }, demo: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false },
   },
 });
 
@@ -83,6 +87,12 @@ const sizeMatch = /^(\d+)x(\d+)$/.exec(arg.size);
 if (!sizeMatch) fail('--size must look like 1920x1080');
 const size = { width: Number(sizeMatch[1]), height: Number(sizeMatch[2]) };
 const capture = !arg['no-capture'];
+if (arg.teaser && !fs.existsSync(arg.teaser)) fail(`Teaser image not found: ${arg.teaser}`);
+// Tags come from the project the recording is started in, not from the skill's own repository.
+const tags = !arg.tags ? [] : arg.tags === 'auto' ? tagsFromCommits(process.cwd())
+  : arg.tags.split(',').map(t => t.trim()).filter(Boolean);
+const teaser = arg.teaser
+  ? `data:image/${/\.jpe?g$/i.test(arg.teaser) ? 'jpeg' : 'png'};base64,${fs.readFileSync(arg.teaser).toString('base64')}` : null;
 if (arg['no-trim']) arg.trim = false;
 if (arg['no-sound']) arg.sound = false;
 const frameCount = Number(arg.frames);
@@ -118,7 +128,7 @@ try {
   const kit = fs.readFileSync(path.join(HERE, 'kit.js'), 'utf8');
   const opts = {
     mode: arg.mode, out: out.replaceAll('\\', '/'), size, url: arg.url || null, capture,
-    lang: arg.lang, fps: arg.fps ? Number(arg.fps) : null, crop: arg.crop,
+    lang: arg.lang, fps: arg.fps ? Number(arg.fps) : null, crop: arg.crop, tags, teaser,
   };
   const script = path.join(workDir, 'recording.js');
   fs.writeFileSync(script, `async page => {\n  const kit = (\n${kit}\n  )(page, ${JSON.stringify(opts)});\n  const scenario = (\n${scenario}\n  );\n  return await kit.run(scenario);\n}\n`);
@@ -152,6 +162,7 @@ try {
     checks: { passed: report.checks.filter(c => c.ok).length, failed: report.checks.filter(c => !c.ok).map(c => ({ label: c.label, detail: c.detail })) },
     consoleErrors: report.consoleErrors.length + report.pageErrors.length,
     error: report.error, report: null, frames: [], warnings,
+    ...(arg.tags ? { tags } : {}),
   };
 
   if (capture) {

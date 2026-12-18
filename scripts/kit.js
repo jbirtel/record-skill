@@ -97,6 +97,15 @@
     `width:max-content;max-width:${px(area.w * 0.9)};padding:${z(22)} ${z(30)};background:#111827;color:#fff;border-radius:${z(14)};` +
     `${FONT};text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.35)"><div style="font-size:${z(26)};font-weight:650">${esc(title)}</div>` +
     (description ? `<div style="margin-top:${z(8)};font-size:${z(16)};line-height:1.4;opacity:.85">${esc(description)}</div>` : '') + `</div>`;
+  // The intro takes the whole frame in the modes that tell a story, e2e and feature: it explains
+  // the scenario before anything is shown, so the viewer reads first and then watches. Chapters
+  // and the result stay cards over the page, and step captions stay small bubbles, because they
+  // accompany what is on screen.
+  // Not with --crop, where a full frame would leave nothing to cut away.
+  const fullScreen = !opts.crop && (opts.mode === 'e2e' || opts.mode === 'feature');
+  const cover = (inner, width = 980) =>
+    `<div style="position:absolute;inset:0;background:#0f172a;color:#fff;${FONT};display:flex;align-items:center;justify-content:center">` +
+    `<div style="box-sizing:border-box;width:${px(Math.min(opts.size.width * 0.86, width * ui))}">${inner}</div></div>`;
   const showCard = (title, description, ms) => opts.crop
     ? page.screencast.showOverlay(card(title, description), { duration: ms })
     : page.screencast.showChapter(title, { description, duration: ms });
@@ -271,10 +280,41 @@
      * Opening card that orients the viewer before anything moves. Two short sentences:
      *   scenario: where we are and in what state (and that the data is mocked, if it is)
      *   shows:    what this video is meant to show or prove
-     * Either may be left out. The page stays visible, dimmed, behind the card.
+     * Either may be left out. In e2e and feature mode it takes the whole frame; in the other modes
+     * (and with --crop) it is a card over the dimmed page.
+     *   tags:   topics shown as pills, default: the ones given with --tags
+     *   teaser: full-screen intro only. A locator or true: screenshot of that element or of the page,
+     *           taken now and shown next to the text. Default: the image given with --teaser.
      */
-    async intro({ scenario = '', shows = '' } = {}, ms = readMs(`${scenario} ${shows}`, 4000)) {
+    async intro({ scenario = '', shows = '', tags = opts.tags || [], teaser = null } = {}, ms = null) {
+      // Tags name the topic at a glance (file-upload, project); they usually come from the scope
+      // of the branch's commits, via --tags.
+      const pill = size => tags.map(t => `<span style="display:inline-block;margin:0 ${z(8)} ${z(8)} 0;padding:${z(size * 0.3)} ${z(size * 0.8)};` +
+        `border-radius:999px;background:rgba(59,130,246,.22);color:#bfdbfe;font-size:${z(size)};font-weight:600">${esc(t)}</span>`).join('');
+      if (fullScreen) {
+        // The teaser is a picture of what the video is about, next to the text: a file given with
+        // --teaser, or a screenshot taken right now of an element (a locator) or the page (true).
+        let image = opts.teaser || null;
+        if (teaser) {
+          try {
+            const shot = teaser === true ? await page.screenshot({ type: 'jpeg', quality: 85 }) : await teaser.screenshot({ type: 'jpeg', quality: 90 });
+            image = `data:image/jpeg;base64,${shot.toString('base64')}`;
+          } catch {}
+        }
+        mark('intro');
+        const big = (label, value) => (value ? `<div style="margin-top:${z(30)}"><div style="font-size:${z(15)};font-weight:600;letter-spacing:.1em;` +
+          `text-transform:uppercase;color:#93c5fd">${esc(label)}</div><div style="margin-top:${z(10)};font-size:${z(image ? 28 : 34)};font-weight:600;line-height:1.3">${esc(value)}</div></div>` : '');
+        const words = `<div style="flex:1;min-width:0">${tags.length ? `<div>${pill(15)}</div>` : `<div style="margin-top:${z(-30)}"></div>`}` +
+          `${big(text.scenario, scenario)}${big(text.shows, shows)}</div>`;
+        const picture = image ? `<img src="${image}" style="flex:none;max-width:46%;max-height:${px(opts.size.height * 0.62)};border-radius:${z(12)};` +
+          `border:1px solid rgba(255,255,255,.16);box-shadow:0 18px 60px rgba(0,0,0,.5)">` : '';
+        // A picture takes a moment to look at, on top of the time to read.
+        const time = ms || readMs(`${scenario} ${shows}`, 4000) + (image ? 1500 : 0);
+        await page.screencast.showOverlay(cover(`<div style="display:flex;align-items:center;gap:${z(56)}">${words}${picture}</div>`, image ? 1120 : 980), { duration: time });
+        return;
+      }
       mark('intro');
+      ms = ms || readMs(`${scenario} ${shows}`, 4000);
       const row = (label, value) => (value ? `<div style="margin-top:${z(16)}"><div style="font-size:${z(13)};letter-spacing:.06em;` +
         `text-transform:uppercase;opacity:.65">${esc(label)}</div><div style="margin-top:${z(4)};font-size:${z(20)};line-height:1.4">${esc(value)}</div></div>` : '');
       // With --crop there is no backdrop: it would fill the frame and leave nothing to cut away.
@@ -282,10 +322,10 @@
       await page.screencast.showOverlay(backdrop +
         `<div style="position:absolute;left:${px(area.x + area.w / 2)};top:${px(area.y + area.h / 2)};transform:translate(-50%,-50%);` +
         `box-sizing:border-box;width:max-content;max-width:${px(Math.min(area.w * 0.9, 760 * ui))};padding:${z(12)} ${z(34)} ${z(28)};background:#111827;` +
-        `color:#fff;border-radius:${z(14)};${FONT};box-shadow:0 10px 40px rgba(0,0,0,.35)">${row(text.scenario, scenario)}${row(text.shows, shows)}</div>`, { duration: ms });
+        `color:#fff;border-radius:${z(14)};${FONT};box-shadow:0 10px 40px rgba(0,0,0,.35)">${tags.length ? `<div style="margin-top:${z(18)};margin-bottom:${z(-8)}">${pill(12)}</div>` : ''}${row(text.scenario, scenario)}${row(text.shows, shows)}</div>`, { duration: ms });
     },
 
-    /** Full-screen chapter card over a blurred page. Use between sections of the story. */
+    /** Chapter card between sections of the story: the whole frame in e2e and feature mode, else a card over the blurred page. */
     async chapter(title, description = '', ms = readMs(`${title} ${description}`)) {
       mark(`chapter: ${title}`);
       await showCard(title, description, ms);
