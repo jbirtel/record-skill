@@ -1,6 +1,10 @@
 // Mode: feature. A short showcase for a rollout: one idea, one or two camera moves.
 // Runs against the bundled demo page; copy it and swap in your app's locators and captions.
 export default async (page, kit) => {
+  await kit.intro({
+    scenario: 'Demo-Shop mit drei Bestellungen, Beispieldaten ohne Backend',
+    shows: 'Neu: Bestellungen mit einem Klick als CSV exportieren',
+  });
   await kit.chapter('CSV-Export', 'Bestellungen mit einem Klick exportieren');
 
   // Show the starting point in action before the feature itself.
