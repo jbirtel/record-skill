@@ -110,6 +110,11 @@ Aufgenommen wird in 1920x1080 mit 60 Bildern pro Sekunde. Jedes Video beginnt mi
 Vorlauf auf der unberührten Seite. Zu hören sind Klicks, Tastenanschläge und ein leises Plopp bei
 jeder Fehlermeldung; `--no-sound` schaltet das ab, `--keep-webm` behält die Rohaufnahme.
 
+In den Modi `e2e` und `feature` füllt die Einleitung (`kit.intro`) das ganze Bild. `--tags auto` zeigt
+dort die Themen aus den Commits des Branches als Tags (`feat(file-upload): ...` ergibt `file-upload`),
+`--tags a,b` setzt sie von Hand, und `--teaser bild.png` stellt ein Bild daneben, etwa ein Standbild
+aus einem früheren Lauf.
+
 Für eine einzelne Komponente auf leerer Seite, etwa eine Storybook-Story, schneidet `--crop` das
 Video auf das zu, was tatsächlich zu sehen war: Komponente, aufklappende Tooltips oder Menüs und die
 Untertitel, mit etwas Rand darum. Ausprobieren lässt sich das mit der zweiten Demo-Seite:
@@ -132,7 +137,7 @@ record/
 │   ├── setup.mjs          installiert und prüft die Voraussetzungen
 │   ├── record.mjs         nimmt ein Szenario auf
 │   ├── kit.js             Kamera und Annotationen (zoomTo, highlight, check ...)
-│   └── lib/               CLI-Aufruf, lokaler Server, Frame-Extraktion, Tonspur, Zuschnitt
+│   └── lib/               CLI-Aufruf, lokaler Server, Frame-Extraktion, Tonspur, Zuschnitt, Tags
 ├── assets/
 │   ├── templates/         Szenario-Vorlagen je Modus und für eine einzelne Komponente
 │   └── demo/              Demo-Seiten für den Funktionstest

@@ -70,7 +70,7 @@ The kit:
 | Call | Effect |
 | --- | --- |
 | `kit.chapter(title, description?, ms?)` | Full-screen card over the blurred page. Between sections. |
-| `kit.intro({ scenario, shows })` | Opening card with two labelled sentences: the scenario, and what the video shows. |
+| `kit.intro({ scenario, shows, tags, teaser })` | Opening screen with two labelled sentences: the scenario, and what the video shows. Full screen in `e2e` and `feature` mode, a card over the dimmed page otherwise. |
 | `kit.step(label, ms?)` | Caption at the bottom left naming what happens next. It stays up while the following actions run. |
 | `kit.check(label, fn)` | Runs `fn`, shows a green or red badge, records the result. Passes unless `fn` throws or returns `false`. Returns `true`/`false` and never stops the recording. |
 | `kit.zoomTo(locator, { scale, ms, hold })` | Camera zooms onto the element. Scale defaults to 2 and is capped so the element fits. |
@@ -108,6 +108,17 @@ Things that make the difference between a clip and a proof:
   claim the viewer can then verify: "Before the fix the checkbox sits at the end of the summary,
   not in the footer", not "checkbox position". Without it the first seconds are a screen nobody
   can place and a proof of nobody knows what.
+- **In `e2e` and `feature` mode the intro fills the frame**, so give it something to look at.
+  *Tags* name the topic at a glance: pass `--tags auto` to read them from the scopes of the
+  branch's commits (`feat(file-upload): ...` gives `file-upload`, `fix: onbehalf - ...` gives
+  `onbehalf`), or `--tags file-upload,project` when the commits name no topic or the wrong one.
+  Check the `tags` field of the JSON summary: one or two tags that fit beat four that do not.
+  A *teaser* is a picture of what the video is about, shown next to the text. For something that
+  is on the page from the start, pass `teaser: locator` (or `true` for the whole page) to
+  `kit.intro`. For something that only exists at the end, such as the result of the feature,
+  record once, pick the still frame that shows it from `<name>.frames/`, and record again with
+  `--teaser <that frame>`. Chapters, the result card and step captions are not full screen: they
+  accompany what is on screen.
 - **Keep it short.** 15 to 40 seconds is plenty for one point. Cut steps that prove nothing.
 - **Do not pad.** `chapter`, `check`, `highlight` and `note` already hold for as long as they are
   shown, so no `kit.hold` is needed after them. Every video opens on one second of the untouched
@@ -136,7 +147,7 @@ node <skill-dir>/scripts/record.mjs --mode <mode> --scenario <file> --url <app-u
 Recordings are 1920x1080 by default (`--size` overrides that when a flow needs another shape).
 Useful options: `--state <file>` for a saved login, `--config <file>` for a
 playwright-cli config (set `bypassCSP` there if a strict Content Security Policy hides the
-overlays), `--headed` to watch, `--crop` for a single component (see above), `--gif` for an extra GIF, `--no-sound` for a silent video. Run with
+overlays), `--headed` to watch, `--tags` and `--teaser` for the intro, `--crop` for a single component (see above), `--gif` for an extra GIF, `--no-sound` for a silent video. Run with
 `--help` for the full list.
 
 The script prints a JSON summary. Exit code 0 means recorded, 2 means recorded but at least one
